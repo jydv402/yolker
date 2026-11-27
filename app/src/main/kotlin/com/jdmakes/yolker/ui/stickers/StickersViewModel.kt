@@ -16,15 +16,28 @@ import com.jdmakes.yolker.data.db.PackSummary
 import com.jdmakes.yolker.share.ExportOutcome
 import com.jdmakes.yolker.share.ShareHelper
 import com.jdmakes.yolker.share.ShareOutcome
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+enum class StickersSubTab {
+    AllStickers,
+    StickerPacks,
+}
+
+sealed interface StickerChipFilter {
+    data object All : StickerChipFilter
+    data object Favorites : StickerChipFilter
+    data class Pack(val packId: Long) : StickerChipFilter
+}
 
 sealed interface StickersContentState {
     data object Loading : StickersContentState
@@ -32,12 +45,14 @@ sealed interface StickersContentState {
     data object FolderUnavailable : StickersContentState
     data object EmptyFolder : StickersContentState
     data object NoFavorites : StickersContentState
+    data object EmptyPackFilter : StickersContentState
     data class Error(val message: String) : StickersContentState
     data class Ready(val stickers: List<MediaItemEntity>) : StickersContentState
 }
 
 data class StickersUiState(
-    val favoritesOnly: Boolean = false,
+    val activeSubTab: StickersSubTab = StickersSubTab.AllStickers,
+    val chipFilter: StickerChipFilter = StickerChipFilter.All,
     val isScanning: Boolean = false,
     val totalCount: Int = 0,
     val selectedUris: Set<String> = emptySet(),
@@ -59,12 +74,14 @@ private data class ScanStatus(
     val packDialogError: String? = null,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class StickersViewModel(
     private val repository: StickerRepository,
     private val safScanner: SafScanner,
     private val shareHelper: ShareHelper,
 ) : ViewModel() {
-    private val favoritesOnly = MutableStateFlow(false)
+    private val activeSubTab = MutableStateFlow(StickersSubTab.AllStickers)
+    private val chipFilter = MutableStateFlow<StickerChipFilter>(StickerChipFilter.All)
     private val selectedUris = MutableStateFlow<Set<String>>(emptySet())
     private val scanStatus = MutableStateFlow(ScanStatus())
     private val shareIntentsChannel = Channel<Intent>(Channel.BUFFERED)
@@ -72,26 +89,54 @@ class StickersViewModel(
 
     val shareIntents = shareIntentsChannel.receiveAsFlow()
 
+    private val filteredStickersFlow = chipFilter.flatMapLatest { filter ->
+        when (filter) {
+            StickerChipFilter.All -> repository.observeAllStickers()
+            StickerChipFilter.Favorites -> repository.observeFavoriteStickers()
+            is StickerChipFilter.Pack -> repository.observePackStickers(filter.packId)
+        }
+    }
+
     val uiState: StateFlow<StickersUiState> = combine(
-        repository.observeAllStickers(),
+        repository.observeStickerCount(),
+        filteredStickersFlow,
         repository.observePackSummaries(),
-        favoritesOnly,
+        activeSubTab,
+        chipFilter,
         selectedUris,
         scanStatus,
-    ) { allStickers, packs, favOnly, selected, status ->
-        val validUris = allStickers.asSequence().map { it.uri }.toHashSet()
-        val prunedSelection = if (selected.isEmpty()) selected else selected.filterTo(HashSet()) { it in validUris }
-        val visible = if (favOnly) allStickers.filter { it.isFavorite } else allStickers
+    ) { args ->
+        val totalCount = args[0] as Int
+        @Suppress("UNCHECKED_CAST")
+        val filteredStickers = args[1] as List<MediaItemEntity>
+        @Suppress("UNCHECKED_CAST")
+        val packs = args[2] as List<PackSummary>
+        val subTab = args[3] as StickersSubTab
+        val rawFilter = args[4] as StickerChipFilter
+        @Suppress("UNCHECKED_CAST")
+        val selected = args[5] as Set<String>
+        val status = args[6] as ScanStatus
+
+        val effectiveFilter = if (rawFilter is StickerChipFilter.Pack && packs.none { it.id == rawFilter.packId }) {
+            chipFilter.value = StickerChipFilter.All
+            StickerChipFilter.All
+        } else {
+            rawFilter
+        }
+
+        val visibleUris = filteredStickers.asSequence().map { it.uri }.toHashSet()
+        val prunedSelection = if (selected.isEmpty()) selected else selected.filterTo(HashSet()) { it in visibleUris }
         val contentState = resolveContentState(
-            allStickers = allStickers,
-            visibleStickers = visible,
-            favOnly = favOnly,
+            totalCount = totalCount,
+            visibleStickers = filteredStickers,
+            filter = effectiveFilter,
             status = status,
         )
         StickersUiState(
-            favoritesOnly = favOnly,
+            activeSubTab = subTab,
+            chipFilter = effectiveFilter,
             isScanning = status.isScanning,
-            totalCount = allStickers.size,
+            totalCount = totalCount,
             selectedUris = prunedSelection,
             packs = packs,
             packDialogError = status.packDialogError,
@@ -110,6 +155,26 @@ class StickersViewModel(
     }
 
     fun initialPickerHintUri(): Uri? = safScanner.initialStickersUriHint()
+
+    fun selectSubTab(tab: StickersSubTab) {
+        activeSubTab.value = tab
+        if (tab == StickersSubTab.StickerPacks) {
+            selectedUris.value = emptySet()
+        }
+    }
+
+    fun selectChipFilter(filter: StickerChipFilter) {
+        chipFilter.value = if (filter != StickerChipFilter.All && chipFilter.value == filter) {
+            StickerChipFilter.All
+        } else {
+            filter
+        }
+        selectedUris.value = emptySet()
+    }
+
+    fun showAllStickers() {
+        chipFilter.value = StickerChipFilter.All
+    }
 
     fun checkAccessAndScanIfReady() {
         if (scanJob?.isActive == true) return
@@ -159,14 +224,6 @@ class StickersViewModel(
                 }
             }
         }
-    }
-
-    fun onToggleFavoritesOnly() {
-        favoritesOnly.value = !favoritesOnly.value
-    }
-
-    fun showAllStickers() {
-        favoritesOnly.value = false
     }
 
     fun toggleFavorite(item: MediaItemEntity) {
@@ -244,17 +301,17 @@ class StickersViewModel(
         name: String,
         uris: List<String>,
         clearSelectionAfter: Boolean,
-        onSuccess: () -> Unit,
+        onCreated: (Long) -> Unit,
     ) {
         viewModelScope.launch {
-            when (repository.createPack(name, uris)) {
+            when (val res = repository.createPack(name, uris)) {
                 is PackWriteResult.Created -> {
                     if (clearSelectionAfter) selectedUris.value = emptySet()
                     scanStatus.value = scanStatus.value.copy(
                         packDialogError = null,
                         snackbarMessage = "Created pack \"${name.trim()}\".",
                     )
-                    onSuccess()
+                    onCreated(res.packId)
                 }
                 PackWriteResult.BlankName -> {
                     scanStatus.value = scanStatus.value.copy(packDialogError = "Pack name cannot be empty.")
@@ -303,16 +360,16 @@ class StickersViewModel(
     }
 
     private fun resolveContentState(
-        allStickers: List<MediaItemEntity>,
+        totalCount: Int,
         visibleStickers: List<MediaItemEntity>,
-        favOnly: Boolean,
+        filter: StickerChipFilter,
         status: ScanStatus,
     ): StickersContentState {
         val accessBroken = status.checkedOnce && status.access !is FolderAccessState.Ready
-        if (!status.checkedOnce && allStickers.isEmpty()) {
+        if (!status.checkedOnce && totalCount == 0) {
             return StickersContentState.Loading
         }
-        if (accessBroken && allStickers.isEmpty()) {
+        if (accessBroken && totalCount == 0) {
             return when (status.access) {
                 FolderAccessState.NotPicked,
                 FolderAccessState.PermissionRevoked,
@@ -321,7 +378,7 @@ class StickersViewModel(
                 is FolderAccessState.Ready -> StickersContentState.Loading
             }
         }
-        if (allStickers.isEmpty()) {
+        if (totalCount == 0) {
             return when {
                 status.isScanning -> StickersContentState.Loading
                 status.errorMessage != null -> StickersContentState.Error(status.errorMessage)
@@ -330,8 +387,12 @@ class StickersViewModel(
                 else -> StickersContentState.PermissionRequired
             }
         }
-        if (visibleStickers.isEmpty() && favOnly) {
-            return StickersContentState.NoFavorites
+        if (visibleStickers.isEmpty()) {
+            return when (filter) {
+                StickerChipFilter.Favorites -> StickersContentState.NoFavorites
+                is StickerChipFilter.Pack -> StickersContentState.EmptyPackFilter
+                StickerChipFilter.All -> StickersContentState.EmptyFolder
+            }
         }
         return StickersContentState.Ready(visibleStickers)
     }

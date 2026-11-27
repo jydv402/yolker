@@ -2,7 +2,9 @@
 <resources>
     <string name="app_name">Yolker</string>
     <string name="ime_name">Yolker Stickers</string>
-    <string name="tab_home">Home</string>
-    <string name="tab_stickers">Stickers</string>
-    <string name="tab_settings">Settings</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_stickers">Stickers</string>
+    <string name="nav_statuses">Statuses</string>
+    <string name="nav_video_notes">Video Notes</string>
+    <string name="nav_voice_notes">Voice Notes</string>
 </resources>

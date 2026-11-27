@@ -35,15 +35,12 @@ class ShareHelper(private val context: Context) {
             return@withContext ShareOutcome.Error("Nothing selected to share.")
         }
 
-        val shareDir = File(appContext.cacheDir, SHARE_DIR).apply { mkdirs() }
-        shareDir.listFiles()?.forEach { it.delete() }
-
+        val shareDir = prepareShareDir()
         val stagedUris = ArrayList<Uri>(stickers.size)
         stickers.forEachIndexed { index, item ->
             val safeName = sanitizeFileName(item.displayName, index)
             val outFile = File(shareDir, safeName)
-            val copied = copyUriToFile(Uri.parse(item.uri), outFile)
-            if (copied) {
+            if (copyUriToFile(Uri.parse(item.uri), outFile)) {
                 stagedUris.add(FileProvider.getUriForFile(appContext, authority, outFile))
             } else {
                 outFile.delete()
@@ -82,9 +79,42 @@ class ShareHelper(private val context: Context) {
         ShareOutcome.Ready(chooser)
     }
 
+    suspend fun prepareMediaShareIntent(
+        sourceUri: String,
+        displayName: String,
+        mimeType: String,
+        chooserTitle: String = "Share media",
+    ): ShareOutcome = withContext(Dispatchers.IO) {
+        val shareDir = prepareShareDir()
+        val safeName = sanitizeMediaFileName(displayName, index = 0)
+        val outFile = File(shareDir, safeName)
+        if (!copyUriToFile(Uri.parse(sourceUri), outFile)) {
+            outFile.delete()
+            return@withContext ShareOutcome.Error("Couldn't read the selected file.")
+        }
+
+        val contentUri = FileProvider.getUriForFile(appContext, authority, outFile)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, contentUri)
+            clipData = ClipData.newRawUri(displayName, contentUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ShareOutcome.Ready(chooser)
+    }
+
     suspend fun exportSticker(
         sourceUri: String,
         destinationUri: Uri,
+    ): ExportOutcome = exportFile(sourceUri, destinationUri, itemLabel = "sticker")
+
+    suspend fun exportFile(
+        sourceUri: String,
+        destinationUri: Uri,
+        itemLabel: String = "file",
     ): ExportOutcome = withContext(Dispatchers.IO) {
         try {
             val resolver = appContext.contentResolver
@@ -94,14 +124,14 @@ class ShareHelper(private val context: Context) {
                 }
             }
             if (bytesCopied == null || bytesCopied <= 0L) {
-                ExportOutcome.Error("Couldn't read or write the sticker file.")
+                ExportOutcome.Error("Couldn't read or write the $itemLabel file.")
             } else {
                 ExportOutcome.Saved
             }
         } catch (_: SecurityException) {
-            ExportOutcome.Error("Permission denied while saving sticker.")
+            ExportOutcome.Error("Permission denied while saving $itemLabel.")
         } catch (t: Throwable) {
-            ExportOutcome.Error(t.message ?: "Failed to export sticker.")
+            ExportOutcome.Error(t.message ?: "Failed to export $itemLabel.")
         }
     }
 
@@ -112,7 +142,13 @@ class ShareHelper(private val context: Context) {
         launcherContext.startActivity(chooserIntent)
         null
     } catch (_: ActivityNotFoundException) {
-        "No app found to handle sticker sharing."
+        "No app found to handle sharing."
+    }
+
+    private fun prepareShareDir(): File {
+        val shareDir = File(appContext.cacheDir, SHARE_DIR).apply { mkdirs() }
+        shareDir.listFiles()?.forEach { it.delete() }
+        return shareDir
     }
 
     private fun copyUriToFile(sourceUri: Uri, targetFile: File): Boolean = try {
@@ -136,6 +172,15 @@ class ShareHelper(private val context: Context) {
                 .ifBlank { "sticker.webp" }
             val withExt = if (cleaned.endsWith(".webp", ignoreCase = true)) cleaned else "$cleaned.webp"
             return "${index}_$withExt"
+        }
+
+        fun sanitizeMediaFileName(rawName: String, index: Int): String {
+            val base = rawName.substringAfterLast('/').substringAfterLast('\\')
+            val cleaned = base.replace("..", "_")
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trim('_')
+                .ifBlank { "media" }
+            return "${index}_$cleaned"
         }
     }
 }

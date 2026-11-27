@@ -27,29 +27,58 @@ sealed interface ScanOutcome {
     data class Error(val message: String) : ScanOutcome
 }
 
+enum class MediaKind {
+    Image,
+    Video,
+    Audio,
+}
+
+data class ScannedMediaFile(
+    val uri: String,
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val lastModifiedMs: Long,
+    val kind: MediaKind,
+)
+
+sealed interface MediaScanOutcome {
+    data class Success(val items: List<ScannedMediaFile>) : MediaScanOutcome
+    data object PermissionLost : MediaScanOutcome
+    data class Error(val message: String) : MediaScanOutcome
+}
+
 class SafScanner(
     private val context: Context,
     private val prefsStore: PrefsStore,
 ) {
     private val contentResolver = context.applicationContext.contentResolver
 
-    fun initialStickersUriHint(): Uri? =
+    fun initialFolderUriHint(folder: WhatsAppMediaFolder): Uri? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             DocumentsContract.buildDocumentUri(
                 EXTERNAL_STORAGE_AUTHORITY,
-                WHATSAPP_STICKERS_DOC_ID,
+                folder.initialDocumentId,
             )
         } else {
             null
         }
 
-    suspend fun inspectAndPersistPickedTree(uri: Uri): PickFolderResult = withContext(Dispatchers.IO) {
+    fun initialStickersUriHint(): Uri? = initialFolderUriHint(WhatsAppMediaFolder.Stickers)
+
+    suspend fun inspectAndPersistPickedTree(uri: Uri): PickFolderResult =
+        inspectAndPersistPickedTree(WhatsAppMediaFolder.Stickers, uri)
+
+    suspend fun inspectAndPersistPickedTree(
+        folder: WhatsAppMediaFolder,
+        uri: Uri,
+    ): PickFolderResult = withContext(Dispatchers.IO) {
         val displayName = queryTreeRootName(uri)
-        if (!isRequiredStickerFolderName(displayName)) {
+        if (!isRequiredFolderName(folder, displayName)) {
             return@withContext PickFolderResult.WrongFolder(displayName)
         }
 
-        val previousUri = prefsStore.loadStickerTreeUri()?.let(Uri::parse)
+        val previousUri = prefsStore.loadTreeUri(folder)?.let(Uri::parse)
         try {
             contentResolver.takePersistableUriPermission(
                 uri,
@@ -57,7 +86,7 @@ class SafScanner(
             )
         } catch (se: SecurityException) {
             return@withContext PickFolderResult.Failed(
-                se.message ?: "Could not persist read permission for WhatsApp Stickers.",
+                se.message ?: "Could not persist read permission for ${folder.requiredFolderName}.",
             )
         }
 
@@ -69,12 +98,14 @@ class SafScanner(
                 )
             }
         }
-        prefsStore.saveStickerTreeUri(uri.toString())
+        prefsStore.saveTreeUri(folder, uri.toString())
         PickFolderResult.Accepted(uri)
     }
 
-    suspend fun checkAccess(): FolderAccessState = withContext(Dispatchers.IO) {
-        val saved = prefsStore.loadStickerTreeUri() ?: return@withContext FolderAccessState.NotPicked
+    suspend fun checkAccess(): FolderAccessState = checkAccess(WhatsAppMediaFolder.Stickers)
+
+    suspend fun checkAccess(folder: WhatsAppMediaFolder): FolderAccessState = withContext(Dispatchers.IO) {
+        val saved = prefsStore.loadTreeUri(folder) ?: return@withContext FolderAccessState.NotPicked
         val uri = runCatching { Uri.parse(saved) }.getOrNull()
             ?: return@withContext FolderAccessState.FolderUnavailable
 
@@ -86,7 +117,7 @@ class SafScanner(
         }
 
         val rootName = queryTreeRootName(uri)
-        if (!isRequiredStickerFolderName(rootName)) {
+        if (!isRequiredFolderName(folder, rootName)) {
             return@withContext FolderAccessState.FolderUnavailable
         }
 
@@ -94,50 +125,28 @@ class SafScanner(
     }
 
     suspend fun scanStickers(treeUri: Uri): ScanOutcome = withContext(Dispatchers.IO) {
-        val hasGrant = contentResolver.persistedUriPermissions.any { perm ->
-            perm.uri == treeUri && perm.isReadPermission
-        }
-        if (!hasGrant) return@withContext ScanOutcome.PermissionLost
+        if (!hasReadGrant(treeUri)) return@withContext ScanOutcome.PermissionLost
 
         try {
             val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
-            val projection = arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE,
-                DocumentsContract.Document.COLUMN_SIZE,
-                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-            )
-
             val results = ArrayList<ScannedSticker>()
-            contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val sizeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
-                val modCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
 
-                while (cursor.moveToNext()) {
-                    val docId = cursor.getString(idCol) ?: continue
-                    val displayName = cursor.getString(nameCol) ?: continue
-                    val mimeType = cursor.getString(mimeCol) ?: ""
-                    val sizeBytes = cursor.getLong(sizeCol)
-                    val lastModifiedMs = cursor.getLong(modCol)
-
-                    if (!isValidStickerEntry(displayName, mimeType, sizeBytes)) continue
-
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                    results.add(
-                        ScannedSticker(
-                            uri = docUri.toString(),
-                            displayName = displayName,
-                            sizeBytes = sizeBytes,
-                            lastModifiedMs = lastModifiedMs,
-                        ),
-                    )
-                }
-            } ?: return@withContext ScanOutcome.Error("Unable to query WhatsApp Stickers folder.")
+            val queried = queryChildren(childrenUri) { docId, displayName, mimeType, sizeBytes, lastModifiedMs ->
+                if (!isValidStickerEntry(displayName, mimeType, sizeBytes)) return@queryChildren
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                results.add(
+                    ScannedSticker(
+                        uri = docUri.toString(),
+                        displayName = displayName,
+                        sizeBytes = sizeBytes,
+                        lastModifiedMs = lastModifiedMs,
+                    ),
+                )
+            }
+            if (!queried) {
+                return@withContext ScanOutcome.Error("Unable to query WhatsApp Stickers folder.")
+            }
 
             ScanOutcome.Success(results)
         } catch (_: SecurityException) {
@@ -145,6 +154,156 @@ class SafScanner(
         } catch (t: Throwable) {
             ScanOutcome.Error(t.message ?: "Failed to read stickers folder.")
         }
+    }
+
+    suspend fun scanStatuses(treeUri: Uri): MediaScanOutcome = withContext(Dispatchers.IO) {
+        if (!hasReadGrant(treeUri)) return@withContext MediaScanOutcome.PermissionLost
+
+        try {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            val results = ArrayList<ScannedMediaFile>()
+
+            val queried = queryChildren(childrenUri) { docId, displayName, mimeType, sizeBytes, lastModifiedMs ->
+                val kind = classifyStatusEntry(displayName, mimeType, sizeBytes) ?: return@queryChildren
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                val resolvedMime = when (kind) {
+                    MediaKind.Image -> resolveImageMime(displayName, mimeType)
+                    MediaKind.Video -> "video/mp4"
+                    MediaKind.Audio -> mimeType
+                }
+                results.add(
+                    ScannedMediaFile(
+                        uri = docUri.toString(),
+                        displayName = displayName,
+                        mimeType = resolvedMime,
+                        sizeBytes = sizeBytes,
+                        lastModifiedMs = lastModifiedMs,
+                        kind = kind,
+                    ),
+                )
+            }
+            if (!queried) {
+                return@withContext MediaScanOutcome.Error("Unable to query .Statuses folder.")
+            }
+
+            results.sortWith(
+                compareByDescending<ScannedMediaFile> { it.lastModifiedMs }
+                    .thenBy { it.displayName },
+            )
+            MediaScanOutcome.Success(results)
+        } catch (_: SecurityException) {
+            MediaScanOutcome.PermissionLost
+        } catch (t: Throwable) {
+            MediaScanOutcome.Error(t.message ?: "Failed to read statuses folder.")
+        }
+    }
+
+    suspend fun scanNestedMedia(
+        treeUri: Uri,
+        folder: WhatsAppMediaFolder,
+        maxDepth: Int = 2,
+    ): MediaScanOutcome = withContext(Dispatchers.IO) {
+        if (!hasReadGrant(treeUri)) return@withContext MediaScanOutcome.PermissionLost
+
+        try {
+            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val queue = ArrayDeque<Pair<String, Int>>()
+            val visitedDirs = HashSet<String>()
+            val results = ArrayList<ScannedMediaFile>()
+
+            queue.add(rootDocId to 0)
+            visitedDirs.add(rootDocId)
+
+            while (queue.isNotEmpty()) {
+                val (dirDocId, depth) = queue.removeFirst()
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
+                val queried = queryChildren(childrenUri) { docId, displayName, mimeType, sizeBytes, lastModifiedMs ->
+                    if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (depth < maxDepth && !displayName.startsWith(".") && visitedDirs.add(docId)) {
+                            queue.add(docId to (depth + 1))
+                        }
+                        return@queryChildren
+                    }
+
+                    val match = when (folder) {
+                        WhatsAppMediaFolder.VideoNotes ->
+                            if (isValidVideoNoteEntry(displayName, mimeType, sizeBytes)) {
+                                MediaKind.Video to "video/mp4"
+                            } else {
+                                null
+                            }
+                        WhatsAppMediaFolder.VoiceNotes ->
+                            if (isValidVoiceNoteEntry(displayName, mimeType, sizeBytes)) {
+                                MediaKind.Audio to "audio/ogg"
+                            } else {
+                                null
+                            }
+                        else -> null
+                    } ?: return@queryChildren
+
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    results.add(
+                        ScannedMediaFile(
+                            uri = docUri.toString(),
+                            displayName = displayName,
+                            mimeType = match.second,
+                            sizeBytes = sizeBytes,
+                            lastModifiedMs = lastModifiedMs,
+                            kind = match.first,
+                        ),
+                    )
+                }
+                if (!queried && depth == 0) {
+                    return@withContext MediaScanOutcome.Error("Unable to query ${folder.requiredFolderName}.")
+                }
+            }
+
+            results.sortWith(
+                compareByDescending<ScannedMediaFile> { it.lastModifiedMs }
+                    .thenBy { it.displayName },
+            )
+            MediaScanOutcome.Success(results)
+        } catch (_: SecurityException) {
+            MediaScanOutcome.PermissionLost
+        } catch (t: Throwable) {
+            MediaScanOutcome.Error(t.message ?: "Failed to read ${folder.requiredFolderName}.")
+        }
+    }
+
+    private fun hasReadGrant(treeUri: Uri): Boolean =
+        contentResolver.persistedUriPermissions.any { perm ->
+            perm.uri == treeUri && perm.isReadPermission
+        }
+
+    private inline fun queryChildren(
+        childrenUri: Uri,
+        onRow: (
+            docId: String,
+            displayName: String,
+            mimeType: String,
+            sizeBytes: Long,
+            lastModifiedMs: Long,
+        ) -> Unit,
+    ): Boolean {
+        val cursor = contentResolver.query(childrenUri, CHILD_PROJECTION, null, null, null) ?: return false
+        cursor.use {
+            val idCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val sizeCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+            val modCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+            while (it.moveToNext()) {
+                val docId = it.getString(idCol) ?: continue
+                val displayName = it.getString(nameCol) ?: continue
+                val mimeType = it.getString(mimeCol) ?: ""
+                val sizeBytes = it.getLong(sizeCol)
+                val lastModifiedMs = it.getLong(modCol)
+                onRow(docId, displayName, mimeType, sizeBytes, lastModifiedMs)
+            }
+        }
+        return true
     }
 
     private fun queryTreeRootName(treeUri: Uri): String? = try {
@@ -166,20 +325,79 @@ class SafScanner(
     companion object {
         const val REQUIRED_FOLDER_NAME = "WhatsApp Stickers"
         private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
-        private const val WHATSAPP_STICKERS_DOC_ID =
-            "primary:Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Stickers"
 
-        fun isRequiredStickerFolderName(name: String?): Boolean = name == REQUIRED_FOLDER_NAME
+        private val CHILD_PROJECTION = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+
+        fun isRequiredStickerFolderName(name: String?): Boolean =
+            isRequiredFolderName(WhatsAppMediaFolder.Stickers, name)
+
+        fun isRequiredFolderName(folder: WhatsAppMediaFolder, name: String?): Boolean =
+            name == folder.requiredFolderName
 
         fun isValidStickerEntry(
             displayName: String,
             mimeType: String,
             sizeBytes: Long,
         ): Boolean {
-            if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) return false
-            if (displayName.startsWith(".")) return false
-            if (sizeBytes <= 0L) return false
+            if (!isRegularVisibleFile(displayName, mimeType, sizeBytes)) return false
             return displayName.endsWith(".webp", ignoreCase = true)
         }
+
+        fun classifyStatusEntry(
+            displayName: String,
+            mimeType: String,
+            sizeBytes: Long,
+        ): MediaKind? {
+            if (!isRegularVisibleFile(displayName, mimeType, sizeBytes)) return null
+            val lower = displayName.lowercase()
+            return when {
+                lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") -> MediaKind.Image
+                lower.endsWith(".mp4") -> MediaKind.Video
+                else -> null
+            }
+        }
+
+        fun isValidVideoNoteEntry(
+            displayName: String,
+            mimeType: String,
+            sizeBytes: Long,
+        ): Boolean {
+            if (!isRegularVisibleFile(displayName, mimeType, sizeBytes)) return false
+            return displayName.endsWith(".mp4", ignoreCase = true)
+        }
+
+        fun isValidVoiceNoteEntry(
+            displayName: String,
+            mimeType: String,
+            sizeBytes: Long,
+        ): Boolean {
+            if (!isRegularVisibleFile(displayName, mimeType, sizeBytes)) return false
+            return displayName.endsWith(".opus", ignoreCase = true)
+        }
+
+        private fun isRegularVisibleFile(
+            displayName: String,
+            mimeType: String,
+            sizeBytes: Long,
+        ): Boolean {
+            if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) return false
+            if (displayName.startsWith(".")) return false
+            return sizeBytes > 0L
+        }
+
+        private fun resolveImageMime(displayName: String, fallbackMime: String): String =
+            when {
+                displayName.endsWith(".png", ignoreCase = true) -> "image/png"
+                displayName.endsWith(".jpg", ignoreCase = true) ||
+                    displayName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+                fallbackMime.isNotBlank() -> fallbackMime
+                else -> "image/jpeg"
+            }
     }
 }

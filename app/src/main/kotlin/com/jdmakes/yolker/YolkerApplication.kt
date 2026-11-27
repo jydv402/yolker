@@ -8,6 +8,7 @@ import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.request.CachePolicy
+import coil3.video.VideoFrameDecoder
 
 class YolkerApplication : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
@@ -26,6 +27,7 @@ class YolkerApplication : Application(), SingletonImageLoader.Factory {
                 } else {
                     add(GifDecoder.Factory())
                 }
+                add(VideoFrameDecoder.Factory())
             }
             // Local SAF content:// files are already on-device; skip duplicating them into disk cache.
             .diskCachePolicy(CachePolicy.DISABLED)

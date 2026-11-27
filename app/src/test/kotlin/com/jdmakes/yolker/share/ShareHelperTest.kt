@@ -11,4 +11,11 @@ class ShareHelperTest {
         assertEquals("2_b.webp", ShareHelper.sanitizeFileName("../a/b", 2))
         assertEquals("3_sticker.webp", ShareHelper.sanitizeFileName("", 3))
     }
+
+    @Test
+    fun `sanitizeMediaFileName preserves original media extension`() {
+        assertEquals("0_PTT-20260302-WA0007.opus", ShareHelper.sanitizeMediaFileName("PTT-20260302-WA0007.opus", 0))
+        assertEquals("0_status_clip.mp4", ShareHelper.sanitizeMediaFileName("../status clip.mp4", 0))
+        assertEquals("0_media", ShareHelper.sanitizeMediaFileName("", 0))
+    }
 }

@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,20 +13,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -37,16 +42,19 @@ import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,10 +68,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -82,8 +93,8 @@ fun StickersScreen(
     initialPickerHintUri: Uri?,
     onFolderPicked: (Uri?) -> Unit,
     onRefresh: () -> Unit,
-    onToggleFavoritesOnly: () -> Unit,
-    onShowAllStickers: () -> Unit,
+    onSelectSubTab: (StickersSubTab) -> Unit,
+    onSelectChipFilter: (StickerChipFilter) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onToggleSelection: (String) -> Unit,
     onClearSelection: () -> Unit,
@@ -91,8 +102,9 @@ fun StickersScreen(
     onShareSingle: (MediaItemEntity) -> Unit,
     onExportSticker: (sourceUri: String, destUri: Uri) -> Unit,
     onAddToPack: (PackSummary, List<String>, Boolean, () -> Unit) -> Unit,
-    onCreatePackWithStickers: (String, List<String>, Boolean, () -> Unit) -> Unit,
+    onCreatePackWithStickers: (String, List<String>, Boolean, (Long) -> Unit) -> Unit,
     onClearPackDialogError: () -> Unit,
+    onOpenPack: (Long) -> Unit,
     onSnackbarShown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -101,7 +113,8 @@ fun StickersScreen(
     var pendingExportUri by remember { mutableStateOf<String?>(null) }
     var packTargetUris by remember { mutableStateOf<List<String>?>(null) }
     var packTargetClearsSelection by remember { mutableStateOf(false) }
-    var showCreatePackDialog by remember { mutableStateOf(false) }
+    var showCreatePackForStickersDialog by remember { mutableStateOf(false) }
+    var showCreateEmptyPackDialog by remember { mutableStateOf(false) }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -140,15 +153,16 @@ fun StickersScreen(
         ready?.stickers?.firstOrNull { it.uri == previewedUri }
     }
 
+    val isSelectionBarVisible =
+        uiState.activeSubTab == StickersSubTab.AllStickers && uiState.isSelecting
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if (uiState.isSelecting) {
+            if (isSelectionBarVisible) {
                 TopAppBar(
-                    windowInsets = WindowInsets(0),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ),
@@ -181,7 +195,6 @@ fun StickersScreen(
                 )
             } else {
                 TopAppBar(
-                    windowInsets = WindowInsets(0),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surface,
                     ),
@@ -191,9 +204,21 @@ fun StickersScreen(
                                 text = "Stickers",
                                 style = MaterialTheme.typography.titleLarge,
                             )
-                            if (uiState.totalCount > 0) {
+                            val subtitle = when (uiState.activeSubTab) {
+                                StickersSubTab.AllStickers -> if (uiState.totalCount > 0) {
+                                    "${uiState.totalCount} stickers"
+                                } else {
+                                    null
+                                }
+                                StickersSubTab.StickerPacks -> if (uiState.packs.isNotEmpty()) {
+                                    if (uiState.packs.size == 1) "1 pack" else "${uiState.packs.size} packs"
+                                } else {
+                                    null
+                                }
+                            }
+                            if (subtitle != null) {
                                 Text(
-                                    text = "${uiState.totalCount} stickers",
+                                    text = subtitle,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -201,35 +226,34 @@ fun StickersScreen(
                         }
                     },
                     actions = {
-                        if (uiState.totalCount > 0) {
-                            FilterChip(
-                                selected = uiState.favoritesOnly,
-                                onClick = onToggleFavoritesOnly,
-                                label = { Text("Favorites") },
-                                leadingIcon = {
+                        when (uiState.activeSubTab) {
+                            StickersSubTab.AllStickers -> {
+                                if (uiState.folderAccess is FolderAccessState.Ready) {
+                                    IconButton(onClick = onRefresh, enabled = !uiState.isScanning) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = "Rescan stickers",
+                                        )
+                                    }
+                                } else {
+                                    TextButton(onClick = { folderPicker.launch(initialPickerHintUri) }) {
+                                        Text("Grant folder")
+                                    }
+                                }
+                            }
+                            StickersSubTab.StickerPacks -> {
+                                FilledTonalButton(
+                                    onClick = { showCreateEmptyPackDialog = true },
+                                    modifier = Modifier.padding(end = 8.dp),
+                                ) {
                                     Icon(
-                                        imageVector = if (uiState.favoritesOnly) {
-                                            Icons.Rounded.Favorite
-                                        } else {
-                                            Icons.Rounded.FavoriteBorder
-                                        },
+                                        imageVector = Icons.Rounded.Add,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
                                     )
-                                },
-                                modifier = Modifier.padding(end = 4.dp),
-                            )
-                        }
-                        if (uiState.folderAccess is FolderAccessState.Ready) {
-                            IconButton(onClick = onRefresh, enabled = !uiState.isScanning) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Rescan stickers",
-                                )
-                            }
-                        } else {
-                            TextButton(onClick = { folderPicker.launch(initialPickerHintUri) }) {
-                                Text("Grant folder")
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("New pack")
+                                }
                             }
                         }
                     },
@@ -242,125 +266,60 @@ fun StickersScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (uiState.folderAccess !is FolderAccessState.Ready && uiState.totalCount > 0) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = MaterialTheme.shapes.medium,
+            if (!isSelectionBarVisible) {
+                PrimaryTabRow(
+                    selectedTabIndex = uiState.activeSubTab.ordinal,
+                    containerColor = MaterialTheme.colorScheme.surface,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Folder access lost. Re-grant WhatsApp Stickers.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { folderPicker.launch(initialPickerHintUri) }) {
-                            Text("Re-grant")
-                        }
-                    }
+                    Tab(
+                        selected = uiState.activeSubTab == StickersSubTab.AllStickers,
+                        onClick = { onSelectSubTab(StickersSubTab.AllStickers) },
+                        text = {
+                            Text(
+                                text = "All Stickers",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                    Tab(
+                        selected = uiState.activeSubTab == StickersSubTab.StickerPacks,
+                        onClick = {
+                            if (uiState.isSelecting) onClearSelection()
+                            onSelectSubTab(StickersSubTab.StickerPacks)
+                        },
+                        text = {
+                            Text(
+                                text = "Sticker Packs",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
                 }
             }
 
-            when (val content = uiState.content) {
-                StickersContentState.Loading -> {
-                    ExpressiveLoadingState(message = "Scanning WhatsApp Stickers…")
-                }
-
-                StickersContentState.PermissionRequired -> {
-                    EmptyOrErrorState(
-                        icon = Icons.Rounded.FolderOpen,
-                        title = "Choose WhatsApp Stickers",
-                        description = "Grant read access strictly to your \"WhatsApp Stickers\" folder so Yolker can index your .webp stickers.",
-                        primaryActionLabel = "Select WhatsApp Stickers",
-                        onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
-                    )
-                }
-
-                StickersContentState.FolderUnavailable -> {
-                    EmptyOrErrorState(
-                        icon = Icons.Rounded.FolderOff,
-                        title = "Folder unavailable",
-                        description = "The previously selected \"WhatsApp Stickers\" folder could not be read. Please select it again.",
-                        primaryActionLabel = "Re-select folder",
-                        onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
-                    )
-                }
-
-                StickersContentState.EmptyFolder -> {
-                    EmptyOrErrorState(
-                        icon = Icons.Rounded.SentimentSatisfied,
-                        title = "No stickers found",
-                        description = "No .webp files were found inside WhatsApp Stickers.",
-                        primaryActionLabel = "Rescan",
-                        onPrimaryAction = onRefresh,
-                        secondaryActionLabel = "Change folder",
-                        onSecondaryAction = { folderPicker.launch(initialPickerHintUri) },
-                    )
-                }
-
-                StickersContentState.NoFavorites -> {
-                    EmptyOrErrorState(
-                        icon = Icons.Rounded.FavoriteBorder,
-                        title = "No favorite stickers",
-                        description = "Tap any sticker to open its preview and mark it as a favorite.",
-                        primaryActionLabel = "Show all stickers",
-                        onPrimaryAction = onShowAllStickers,
-                    )
-                }
-
-                is StickersContentState.Error -> {
-                    EmptyOrErrorState(
-                        icon = Icons.Rounded.ErrorOutline,
-                        title = "Couldn't read stickers",
-                        description = content.message,
-                        primaryActionLabel = "Retry",
-                        onPrimaryAction = onRefresh,
-                    )
-                }
-
-                is StickersContentState.Ready -> {
-                    PullToRefreshBox(
-                        isRefreshing = uiState.isScanning && !uiState.isSelecting,
-                        onRefresh = onRefresh,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 96.dp),
-                            contentPadding = PaddingValues(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(
-                                items = content.stickers,
-                                key = { it.uri },
-                            ) { sticker ->
-                                val isSelected = sticker.uri in uiState.selectedUris
-                                StickerGridCell(
-                                    sticker = sticker,
-                                    isSelected = isSelected,
-                                    onClick = {
-                                        if (uiState.isSelecting) {
-                                            onToggleSelection(sticker.uri)
-                                        } else {
-                                            previewedUri = sticker.uri
-                                        }
-                                    },
-                                    onLongClick = { onToggleSelection(sticker.uri) },
-                                )
-                            }
+            when (uiState.activeSubTab) {
+                StickersSubTab.AllStickers -> AllStickersTabContent(
+                    uiState = uiState,
+                    onRequestPickFolder = { folderPicker.launch(initialPickerHintUri) },
+                    onRefresh = onRefresh,
+                    onSelectChipFilter = onSelectChipFilter,
+                    onStickerClick = { sticker ->
+                        if (uiState.isSelecting) {
+                            onToggleSelection(sticker.uri)
+                        } else {
+                            previewedUri = sticker.uri
                         }
-                    }
-                }
+                    },
+                    onStickerLongClick = { sticker -> onToggleSelection(sticker.uri) },
+                )
+
+                StickersSubTab.StickerPacks -> StickerPacksTabContent(
+                    packs = uiState.packs,
+                    onOpenPack = onOpenPack,
+                    onCreatePack = { showCreateEmptyPackDialog = true },
+                )
             }
         }
     }
@@ -394,12 +353,12 @@ fun StickersScreen(
                     packTargetUris = null
                 }
             },
-            onCreatePackClick = { showCreatePackDialog = true },
+            onCreatePackClick = { showCreatePackForStickersDialog = true },
             onDismiss = { packTargetUris = null },
         )
     }
 
-    if (showCreatePackDialog && targets != null) {
+    if (showCreatePackForStickersDialog && targets != null) {
         PackNameDialog(
             title = "New pack",
             confirmLabel = "Create",
@@ -407,15 +366,335 @@ fun StickersScreen(
             onClearError = onClearPackDialogError,
             onConfirm = { name ->
                 onCreatePackWithStickers(name, targets, packTargetClearsSelection) {
-                    showCreatePackDialog = false
+                    showCreatePackForStickersDialog = false
                     packTargetUris = null
                 }
             },
             onDismiss = {
                 onClearPackDialogError()
-                showCreatePackDialog = false
+                showCreatePackForStickersDialog = false
             },
         )
+    }
+
+    if (showCreateEmptyPackDialog) {
+        PackNameDialog(
+            title = "New pack",
+            confirmLabel = "Create",
+            errorMessage = uiState.packDialogError,
+            onClearError = onClearPackDialogError,
+            onConfirm = { name ->
+                onCreatePackWithStickers(name, emptyList(), false) {
+                    showCreateEmptyPackDialog = false
+                }
+            },
+            onDismiss = {
+                onClearPackDialogError()
+                showCreateEmptyPackDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun AllStickersTabContent(
+    uiState: StickersUiState,
+    onRequestPickFolder: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelectChipFilter: (StickerChipFilter) -> Unit,
+    onStickerClick: (MediaItemEntity) -> Unit,
+    onStickerLongClick: (MediaItemEntity) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (uiState.folderAccess !is FolderAccessState.Ready && uiState.totalCount > 0) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Folder access lost. Re-grant WhatsApp Stickers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onRequestPickFolder) {
+                        Text("Re-grant")
+                    }
+                }
+            }
+        }
+
+        if (uiState.totalCount > 0) {
+            StickerFilterChipsRow(
+                activeFilter = uiState.chipFilter,
+                packs = uiState.packs,
+                onSelectFilter = onSelectChipFilter,
+            )
+        }
+
+        when (val content = uiState.content) {
+            StickersContentState.Loading -> {
+                ExpressiveLoadingState(message = "Scanning WhatsApp Stickers…")
+            }
+
+            StickersContentState.PermissionRequired -> {
+                EmptyOrErrorState(
+                    icon = Icons.Rounded.FolderOpen,
+                    title = "Choose WhatsApp Stickers",
+                    description = "Grant read access strictly to your \"WhatsApp Stickers\" folder so Yolker can index your .webp stickers.",
+                    primaryActionLabel = "Select WhatsApp Stickers",
+                    onPrimaryAction = onRequestPickFolder,
+                )
+            }
+
+            StickersContentState.FolderUnavailable -> {
+                EmptyOrErrorState(
+                    icon = Icons.Rounded.FolderOff,
+                    title = "Folder unavailable",
+                    description = "The previously selected \"WhatsApp Stickers\" folder could not be read. Please select it again.",
+                    primaryActionLabel = "Re-select folder",
+                    onPrimaryAction = onRequestPickFolder,
+                )
+            }
+
+            StickersContentState.EmptyFolder -> {
+                EmptyOrErrorState(
+                    icon = Icons.Rounded.SentimentSatisfied,
+                    title = "No stickers found",
+                    description = "No .webp files were found inside WhatsApp Stickers.",
+                    primaryActionLabel = "Rescan",
+                    onPrimaryAction = onRefresh,
+                    secondaryActionLabel = "Change folder",
+                    onSecondaryAction = onRequestPickFolder,
+                )
+            }
+
+            StickersContentState.NoFavorites -> {
+                EmptyOrErrorState(
+                    icon = Icons.Rounded.FavoriteBorder,
+                    title = "No favorite stickers",
+                    description = "Tap any sticker to open its preview and mark it as a favorite.",
+                    primaryActionLabel = "Show all stickers",
+                    onPrimaryAction = { onSelectChipFilter(StickerChipFilter.All) },
+                )
+            }
+
+            StickersContentState.EmptyPackFilter -> {
+                EmptyOrErrorState(
+                    icon = Icons.Rounded.CollectionsBookmark,
+                    title = "No stickers in this pack",
+                    description = "Add stickers from All Stickers to see them under this pack filter.",
+                    primaryActionLabel = "Show all stickers",
+                    onPrimaryAction = { onSelectChipFilter(StickerChipFilter.All) },
+                )
+            }
+
+            is StickersContentState.Error -> {
+                EmptyOrErrorState(
+                    icon = Icons.Rounded.ErrorOutline,
+                    title = "Couldn't read stickers",
+                    description = content.message,
+                    primaryActionLabel = "Retry",
+                    onPrimaryAction = onRefresh,
+                )
+            }
+
+            is StickersContentState.Ready -> {
+                PullToRefreshBox(
+                    isRefreshing = uiState.isScanning && !uiState.isSelecting,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 96.dp),
+                        contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(
+                            items = content.stickers,
+                            key = { it.uri },
+                        ) { sticker ->
+                            val isSelected = sticker.uri in uiState.selectedUris
+                            StickerGridCell(
+                                sticker = sticker,
+                                isSelected = isSelected,
+                                onClick = { onStickerClick(sticker) },
+                                onLongClick = { onStickerLongClick(sticker) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StickerFilterChipsRow(
+    activeFilter: StickerChipFilter,
+    packs: List<PackSummary>,
+    onSelectFilter: (StickerChipFilter) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        item(key = "filter_all") {
+            FilterChip(
+                selected = activeFilter == StickerChipFilter.All,
+                onClick = { onSelectFilter(StickerChipFilter.All) },
+                label = { Text("All", maxLines = 1) },
+            )
+        }
+        item(key = "filter_favorites") {
+            val isFav = activeFilter == StickerChipFilter.Favorites
+            FilterChip(
+                selected = isFav,
+                onClick = { onSelectFilter(StickerChipFilter.Favorites) },
+                label = { Text("Favorites", maxLines = 1) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            )
+        }
+        items(
+            items = packs,
+            key = { "filter_pack_${it.id}" },
+        ) { pack ->
+            FilterChip(
+                selected = activeFilter == StickerChipFilter.Pack(pack.id),
+                onClick = { onSelectFilter(StickerChipFilter.Pack(pack.id)) },
+                label = {
+                    Text(
+                        text = "${pack.name} (${pack.stickerCount})",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StickerPacksTabContent(
+    packs: List<PackSummary>,
+    onOpenPack: (Long) -> Unit,
+    onCreatePack: () -> Unit,
+) {
+    if (packs.isEmpty()) {
+        EmptyOrErrorState(
+            icon = Icons.Rounded.CollectionsBookmark,
+            title = "No sticker packs yet",
+            description = "Group your favorite stickers into named packs for quick browsing and sharing.",
+            primaryActionLabel = "Create pack",
+            onPrimaryAction = onCreatePack,
+        )
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 168.dp),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        items(
+            items = packs,
+            key = { it.id },
+        ) { pack ->
+            StickerPackCard(
+                pack = pack,
+                onClick = { onOpenPack(pack.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StickerPackCard(
+    pack: PackSummary,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    ElevatedCard(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.2f),
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (pack.coverUri != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(pack.coverUri)
+                                .size(256)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = pack.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp)
+                                .clip(MaterialTheme.shapes.small),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.CollectionsBookmark,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = pack.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (pack.stickerCount == 1) "1 sticker" else "${pack.stickerCount} stickers",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

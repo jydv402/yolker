@@ -5,34 +5,41 @@ import org.junit.Test
 
 class BackPolicyTest {
     @Test
-    fun `back on nested route pops inside active tab`() {
+    fun `back on nested route pops inside active destination`() {
         assertEquals(
-            BackAction.PopInTab,
-            resolveBackAction(Routes.HOME_SETUP_GUIDE, YolkerTab.Home),
+            BackAction.PopInDestination,
+            resolveBackAction(Routes.HOME_SETTINGS, YolkerDestination.Home),
         )
         assertEquals(
-            BackAction.PopInTab,
-            resolveBackAction(Routes.HOME_PACK_DETAIL, YolkerTab.Home),
+            BackAction.PopInDestination,
+            resolveBackAction(Routes.HOME_SETUP_GUIDE, YolkerDestination.Home),
         )
         assertEquals(
-            BackAction.PopInTab,
-            resolveBackAction(Routes.SETTINGS_ABOUT, YolkerTab.Settings),
+            BackAction.PopInDestination,
+            resolveBackAction(Routes.SETTINGS_ABOUT, YolkerDestination.Home),
+        )
+        assertEquals(
+            BackAction.PopInDestination,
+            resolveBackAction(Routes.STICKERS_PACK_DETAIL, YolkerDestination.Stickers),
         )
     }
 
     @Test
     fun `back on non-home root switches to home`() {
+        listOf(
+            YolkerDestination.Stickers,
+            YolkerDestination.Statuses,
+            YolkerDestination.VideoNotes,
+            YolkerDestination.VoiceNotes,
+        ).forEach { destination ->
+            assertEquals(
+                BackAction.SwitchToHome,
+                resolveBackAction(destination.rootRoute, destination),
+            )
+        }
         assertEquals(
             BackAction.SwitchToHome,
-            resolveBackAction(YolkerTab.Stickers.rootRoute, YolkerTab.Stickers),
-        )
-        assertEquals(
-            BackAction.SwitchToHome,
-            resolveBackAction(YolkerTab.Settings.rootRoute, YolkerTab.Settings),
-        )
-        assertEquals(
-            BackAction.SwitchToHome,
-            resolveBackAction(null, YolkerTab.Settings),
+            resolveBackAction(null, YolkerDestination.Stickers),
         )
     }
 
@@ -40,11 +47,11 @@ class BackPolicyTest {
     fun `back on home root exits to background`() {
         assertEquals(
             BackAction.ExitToBackground,
-            resolveBackAction(YolkerTab.Home.rootRoute, YolkerTab.Home),
+            resolveBackAction(YolkerDestination.Home.rootRoute, YolkerDestination.Home),
         )
         assertEquals(
             BackAction.ExitToBackground,
-            resolveBackAction(null, YolkerTab.Home),
+            resolveBackAction(null, YolkerDestination.Home),
         )
     }
 }
