@@ -12,6 +12,10 @@ class BackPolicyTest {
         )
         assertEquals(
             BackAction.PopInTab,
+            resolveBackAction(Routes.HOME_PACK_DETAIL, YolkerTab.Home),
+        )
+        assertEquals(
+            BackAction.PopInTab,
             resolveBackAction(Routes.SETTINGS_ABOUT, YolkerTab.Settings),
         )
     }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Yolker</string>
+    <string name="ime_name">Yolker Stickers</string>
     <string name="tab_home">Home</string>
     <string name="tab_stickers">Stickers</string>
     <string name="tab_settings">Settings</string>

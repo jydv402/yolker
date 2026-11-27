@@ -43,7 +43,10 @@ enum class YolkerTab(
 
 object Routes {
     const val HOME_SETUP_GUIDE = "home/setup_guide"
+    const val HOME_PACK_DETAIL = "home/pack/{packId}"
     const val SETTINGS_ABOUT = "settings/about"
+
+    fun homePackDetail(packId: Long): String = "home/pack/$packId"
 }
 
 enum class BackAction {

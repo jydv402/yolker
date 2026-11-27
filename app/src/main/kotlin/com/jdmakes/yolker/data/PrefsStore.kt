@@ -1,15 +1,10 @@
-package com.jdmakes.yolker.ui.theme
+package com.jdmakes.yolker.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.jdmakes.yolker.ui.theme.ThemeMode
 
-enum class ThemeMode {
-    System,
-    Light,
-    Dark,
-}
-
-class ThemePrefs(context: Context) {
+class PrefsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun loadThemeMode(): ThemeMode {
@@ -27,9 +22,18 @@ class ThemePrefs(context: Context) {
         prefs.edit { putBoolean(KEY_DYNAMIC_COLOR, enabled) }
     }
 
+    fun loadStickerTreeUri(): String? = prefs.getString(KEY_STICKER_TREE_URI, null)
+
+    fun saveStickerTreeUri(uri: String?) {
+        prefs.edit {
+            if (uri == null) remove(KEY_STICKER_TREE_URI) else putString(KEY_STICKER_TREE_URI, uri)
+        }
+    }
+
     private companion object {
         const val PREFS_NAME = "yolker_prefs"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        const val KEY_STICKER_TREE_URI = "sticker_tree_uri"
     }
 }

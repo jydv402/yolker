@@ -12,18 +12,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.jdmakes.yolker.ui.navigation.YolkerApp
-import com.jdmakes.yolker.ui.theme.ThemePrefs
 import com.jdmakes.yolker.ui.theme.YolkerTheme
 import com.jdmakes.yolker.ui.theme.resolveDarkTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val themePrefs = ThemePrefs(this)
+        val prefsStore = (application as YolkerApplication).container.prefsStore
 
         setContent {
-            var themeMode by remember { mutableStateOf(themePrefs.loadThemeMode()) }
-            var dynamicColor by remember { mutableStateOf(themePrefs.loadDynamicColor()) }
+            var themeMode by remember { mutableStateOf(prefsStore.loadThemeMode()) }
+            var dynamicColor by remember { mutableStateOf(prefsStore.loadDynamicColor()) }
             val darkTheme = resolveDarkTheme(themeMode)
 
             DisposableEffect(darkTheme) {
@@ -49,11 +48,11 @@ class MainActivity : ComponentActivity() {
                     dynamicColor = dynamicColor,
                     onThemeModeChange = { nextMode ->
                         themeMode = nextMode
-                        themePrefs.saveThemeMode(nextMode)
+                        prefsStore.saveThemeMode(nextMode)
                     },
                     onDynamicColorChange = { enabled ->
                         dynamicColor = enabled
-                        themePrefs.saveDynamicColor(enabled)
+                        prefsStore.saveDynamicColor(enabled)
                     },
                     onExitApp = { moveTaskToBack(true) },
                 )
@@ -62,7 +61,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        // Standard Android edge-to-edge scrim values for 3-button navigation bars.
         val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
