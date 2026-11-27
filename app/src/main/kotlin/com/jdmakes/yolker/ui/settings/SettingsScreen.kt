@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Palette
@@ -42,16 +44,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,10 +76,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.jdmakes.yolker.YolkerApplication
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.PickFolderResult
+import com.jdmakes.yolker.data.PrefsStore
 import com.jdmakes.yolker.data.WhatsAppMediaFolder
 import com.jdmakes.yolker.ime.ImeSetupHelper
 import com.jdmakes.yolker.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -92,7 +100,9 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val safScanner = (context.applicationContext as YolkerApplication).container.safScanner
+    val container = (context.applicationContext as YolkerApplication).container
+    val safScanner = container.safScanner
+    val prefsStore = container.prefsStore
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -114,6 +124,7 @@ fun SettingsScreen(
     }
 
     var imeEnabled by remember { mutableStateOf(ImeSetupHelper.isYolkerImeEnabled(context)) }
+    var keyboardHeightDp by remember { mutableIntStateOf(prefsStore.loadKeyboardHeightDp()) }
     var pendingFolder by remember { mutableStateOf<WhatsAppMediaFolder?>(null) }
     var folderStates by remember {
         mutableStateOf<Map<WhatsAppMediaFolder, FolderAccessState>>(
@@ -136,6 +147,7 @@ fun SettingsScreen(
 
     LifecycleResumeEffect(Unit) {
         imeEnabled = ImeSetupHelper.isYolkerImeEnabled(context)
+        keyboardHeightDp = prefsStore.loadKeyboardHeightDp()
         refreshAllFolders()
         onPauseOrDispose {}
     }
@@ -299,7 +311,7 @@ fun SettingsScreen(
                     SettingsSection(title = "Sticker Keyboard") {
                         SegmentedListItem(
                             onClick = { ImeSetupHelper.openKeyboardSettings(context) },
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
                             colors = rowColors,
                             leadingContent = {
                                 Icon(Icons.Rounded.Keyboard, contentDescription = null)
@@ -326,7 +338,7 @@ fun SettingsScreen(
                         SegmentedListItem(
                             onClick = { ImeSetupHelper.showKeyboardPicker(context) },
                             enabled = imeEnabled,
-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
                             colors = rowColors,
                             leadingContent = {
                                 Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
@@ -348,6 +360,90 @@ fun SettingsScreen(
                             },
                         ) {
                             Text("Switch keyboard")
+                        }
+
+                        val minDp = PrefsStore.MIN_KEYBOARD_HEIGHT_DP
+                        val maxDp = PrefsStore.MAX_KEYBOARD_HEIGHT_DP
+                        val stepDp = PrefsStore.KEYBOARD_HEIGHT_STEP_DP
+                        val spanDp = (maxDp - minDp).toFloat()
+                        val heightSteps = ((maxDp - minDp) / stepDp) - 1
+                        val targetFraction = ((keyboardHeightDp - minDp) / spanDp).coerceIn(0f, 1f)
+                        val heightSliderState = rememberSliderState(
+                            value = targetFraction,
+                            steps = heightSteps,
+                        )
+
+                        LaunchedEffect(keyboardHeightDp) {
+                            if (!heightSliderState.isDragging) {
+                                heightSliderState.value = targetFraction
+                            }
+                        }
+
+                        SegmentedListItem(
+                            onClick = {
+                                val next = if (keyboardHeightDp >= maxDp) minDp else keyboardHeightDp + stepDp
+                                keyboardHeightDp = next
+                                prefsStore.saveKeyboardHeightDp(next)
+                            },
+                            enabled = imeEnabled,
+                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                            colors = rowColors,
+                            leadingContent = {
+                                Icon(Icons.Rounded.Height, contentDescription = null)
+                            },
+                            supportingContent = {
+                                Column {
+                                    Text(
+                                        text = when {
+                                            !imeEnabled -> "Enable Yolker Stickers keyboard first"
+                                            keyboardHeightDp == PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP ->
+                                                "$keyboardHeightDp dp (Default)"
+                                            else -> "$keyboardHeightDp dp"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Slider(
+                                        state = heightSliderState,
+                                        enabled = imeEnabled,
+                                        onValueChange = { fraction ->
+                                            heightSliderState.value = fraction
+                                            val snapped = PrefsStore.snapKeyboardHeightDp(
+                                                minDp + (fraction * spanDp).roundToInt(),
+                                            )
+                                            keyboardHeightDp = snapped
+                                        },
+                                        onValueChangeFinished = {
+                                            prefsStore.saveKeyboardHeightDp(keyboardHeightDp)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "$minDp–$maxDp dp",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        TextButton(
+                                            enabled = imeEnabled &&
+                                                keyboardHeightDp != PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP,
+                                            onClick = {
+                                                keyboardHeightDp = PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP
+                                                prefsStore.saveKeyboardHeightDp(PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP)
+                                            },
+                                        ) {
+                                            Text("Reset")
+                                        }
+                                    }
+                                }
+                            },
+                        ) {
+                            Text("Keyboard height")
                         }
                     }
                 }

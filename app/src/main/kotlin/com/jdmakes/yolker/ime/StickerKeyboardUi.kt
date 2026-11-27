@@ -45,13 +45,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.jdmakes.yolker.data.PrefsStore
 import com.jdmakes.yolker.data.db.MediaItemEntity
 import com.jdmakes.yolker.data.db.PackSummary
 
@@ -78,8 +81,12 @@ fun StickerKeyboardUi(
     onDismissError: () -> Unit,
     onOpenApp: () -> Unit,
     onSwitchKeyboard: () -> Unit,
+    keyboardHeight: Dp = PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP.dp,
     modifier: Modifier = Modifier,
 ) {
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val effectiveHeight = keyboardHeight.coerceAtMost((screenHeightDp * 0.65f).dp.coerceAtLeast(220.dp))
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -88,7 +95,7 @@ fun StickerKeyboardUi(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .height(330.dp),
+                .height(effectiveHeight),
         ) {
             Row(
                 modifier = Modifier

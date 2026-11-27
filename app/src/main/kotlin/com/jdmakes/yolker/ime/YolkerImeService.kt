@@ -10,14 +10,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.jdmakes.yolker.MainActivity
 import com.jdmakes.yolker.YolkerApplication
+import com.jdmakes.yolker.data.PrefsStore
 import com.jdmakes.yolker.data.db.MediaItemEntity
 import com.jdmakes.yolker.share.ShareOutcome
 import com.jdmakes.yolker.ui.theme.ThemeMode
@@ -43,6 +46,7 @@ class YolkerImeService : InputMethodService() {
     private var errorBanner by mutableStateOf<String?>(null)
     private var themeMode by mutableStateOf(ThemeMode.System)
     private var dynamicColor by mutableStateOf(true)
+    private var keyboardHeightDp by mutableIntStateOf(PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP)
 
     override fun onCreate() {
         super.onCreate()
@@ -53,6 +57,7 @@ class YolkerImeService : InputMethodService() {
         val container = (application as YolkerApplication).container
         val repository = container.stickerRepository
         val shareHelper = container.shareHelper
+        keyboardHeightDp = container.prefsStore.loadKeyboardHeightDp()
 
         imeLifecycleOwner.attachToDecorView(window?.window?.decorView)
         imeLifecycleOwner.onResume()
@@ -130,6 +135,7 @@ class YolkerImeService : InputMethodService() {
                             startActivity(launch)
                         },
                         onSwitchKeyboard = { switchKeyboard() },
+                        keyboardHeight = keyboardHeightDp.dp,
                     )
                 }
             }
@@ -141,6 +147,7 @@ class YolkerImeService : InputMethodService() {
         val prefs = (application as YolkerApplication).container.prefsStore
         themeMode = prefs.loadThemeMode()
         dynamicColor = prefs.loadDynamicColor()
+        keyboardHeightDp = prefs.loadKeyboardHeightDp()
         previewSticker = null
         errorBanner = null
         isCommitting = false

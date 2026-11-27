@@ -66,9 +66,30 @@ class PrefsStore(context: Context) {
 
     fun saveStickerTreeUri(uri: String?) = saveTreeUri(WhatsAppMediaFolder.Stickers, uri)
 
-    private companion object {
-        const val PREFS_NAME = "yolker_prefs"
-        const val KEY_THEME_MODE = "theme_mode"
-        const val KEY_DYNAMIC_COLOR = "dynamic_color"
+    fun loadKeyboardHeightDp(): Int =
+        snapKeyboardHeightDp(prefs.getInt(KEY_KEYBOARD_HEIGHT_DP, DEFAULT_KEYBOARD_HEIGHT_DP))
+
+    fun saveKeyboardHeightDp(heightDp: Int) {
+        prefs.edit { putInt(KEY_KEYBOARD_HEIGHT_DP, snapKeyboardHeightDp(heightDp)) }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "yolker_prefs"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        private const val KEY_KEYBOARD_HEIGHT_DP = "keyboard_height_dp"
+
+        const val DEFAULT_KEYBOARD_HEIGHT_DP = 330
+        const val MIN_KEYBOARD_HEIGHT_DP = 240
+        const val MAX_KEYBOARD_HEIGHT_DP = 420
+        const val KEYBOARD_HEIGHT_STEP_DP = 10
+
+        fun snapKeyboardHeightDp(rawDp: Int): Int {
+            val clamped = rawDp.coerceIn(MIN_KEYBOARD_HEIGHT_DP, MAX_KEYBOARD_HEIGHT_DP)
+            val offset = clamped - MIN_KEYBOARD_HEIGHT_DP
+            val snappedSteps = (offset + KEYBOARD_HEIGHT_STEP_DP / 2) / KEYBOARD_HEIGHT_STEP_DP
+            return (MIN_KEYBOARD_HEIGHT_DP + snappedSteps * KEYBOARD_HEIGHT_STEP_DP)
+                .coerceIn(MIN_KEYBOARD_HEIGHT_DP, MAX_KEYBOARD_HEIGHT_DP)
+        }
     }
 }
