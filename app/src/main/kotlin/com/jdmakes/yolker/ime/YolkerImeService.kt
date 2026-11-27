@@ -6,18 +6,23 @@ import android.os.Build
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.WindowCompat
 import com.jdmakes.yolker.MainActivity
 import com.jdmakes.yolker.YolkerApplication
 import com.jdmakes.yolker.data.db.MediaItemEntity
 import com.jdmakes.yolker.share.ShareOutcome
 import com.jdmakes.yolker.ui.theme.ThemeMode
 import com.jdmakes.yolker.ui.theme.YolkerTheme
+import com.jdmakes.yolker.ui.theme.resolveDarkTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -72,6 +77,18 @@ class YolkerImeService : InputMethodService() {
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
                 ) {
+                    val darkTheme = resolveDarkTheme(themeMode)
+                    val navBarColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
+                    SideEffect {
+                        val imeWindow = window?.window ?: return@SideEffect
+                        val decor = imeWindow.decorView
+                        WindowCompat.getInsetsController(imeWindow, decor).isAppearanceLightNavigationBars = !darkTheme
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                            @Suppress("DEPRECATION")
+                            imeWindow.navigationBarColor = navBarColor
+                        }
+                    }
+
                     StickerKeyboardUi(
                         activeFilter = filter,
                         packs = packs,

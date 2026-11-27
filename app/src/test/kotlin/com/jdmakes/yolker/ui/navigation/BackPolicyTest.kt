@@ -5,53 +5,40 @@ import org.junit.Test
 
 class BackPolicyTest {
     @Test
-    fun `back on nested route pops inside active destination`() {
+    fun `back collapses open fab menu before any navigation`() {
         assertEquals(
-            BackAction.PopInDestination,
-            resolveBackAction(Routes.HOME_SETTINGS, YolkerDestination.Home),
+            BackAction.CollapseFabMenu,
+            resolveBackAction(YolkerDestination.Stickers.rootRoute, YolkerDestination.Stickers, isFabMenuExpanded = true),
         )
         assertEquals(
-            BackAction.PopInDestination,
-            resolveBackAction(Routes.HOME_SETUP_GUIDE, YolkerDestination.Home),
-        )
-        assertEquals(
-            BackAction.PopInDestination,
-            resolveBackAction(Routes.SETTINGS_ABOUT, YolkerDestination.Home),
-        )
-        assertEquals(
-            BackAction.PopInDestination,
-            resolveBackAction(Routes.STICKERS_PACK_DETAIL, YolkerDestination.Stickers),
+            BackAction.CollapseFabMenu,
+            resolveBackAction(Routes.PACK_DETAIL, YolkerDestination.StickerPacks, isFabMenuExpanded = true),
         )
     }
 
     @Test
-    fun `back on non-home root switches to home`() {
-        listOf(
-            YolkerDestination.Stickers,
-            YolkerDestination.Statuses,
-            YolkerDestination.VideoNotes,
-            YolkerDestination.VoiceNotes,
-        ).forEach { destination ->
+    fun `back on pushed route pops inside active destination`() {
+        assertEquals(
+            BackAction.PopInDestination,
+            resolveBackAction(Routes.PACK_DETAIL, YolkerDestination.StickerPacks),
+        )
+        assertEquals(
+            BackAction.PopInDestination,
+            resolveBackAction(Routes.SETTINGS_ABOUT, YolkerDestination.Settings),
+        )
+    }
+
+    @Test
+    fun `back on any top-level root exits to background`() {
+        YolkerDestination.entries.forEach { destination ->
             assertEquals(
-                BackAction.SwitchToHome,
+                BackAction.ExitToBackground,
                 resolveBackAction(destination.rootRoute, destination),
             )
+            assertEquals(
+                BackAction.ExitToBackground,
+                resolveBackAction(null, destination),
+            )
         }
-        assertEquals(
-            BackAction.SwitchToHome,
-            resolveBackAction(null, YolkerDestination.Stickers),
-        )
-    }
-
-    @Test
-    fun `back on home root exits to background`() {
-        assertEquals(
-            BackAction.ExitToBackground,
-            resolveBackAction(YolkerDestination.Home.rootRoute, YolkerDestination.Home),
-        )
-        assertEquals(
-            BackAction.ExitToBackground,
-            resolveBackAction(null, YolkerDestination.Home),
-        )
     }
 }

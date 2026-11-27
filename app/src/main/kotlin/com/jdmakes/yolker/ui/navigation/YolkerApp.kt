@@ -1,33 +1,51 @@
 package com.jdmakes.yolker.ui.navigation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationItemIconPosition
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -47,17 +65,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.window.core.layout.WindowSizeClass
 import com.jdmakes.yolker.YolkerApplication
-import com.jdmakes.yolker.ui.home.HomeScreen
-import com.jdmakes.yolker.ui.home.HomeViewModel
-import com.jdmakes.yolker.ui.home.SetupGuideScreen
 import com.jdmakes.yolker.ui.packs.PackDetailScreen
 import com.jdmakes.yolker.ui.packs.PackDetailViewModel
+import com.jdmakes.yolker.ui.packs.StickerPacksScreen
 import com.jdmakes.yolker.ui.settings.AboutScreen
 import com.jdmakes.yolker.ui.settings.SettingsScreen
 import com.jdmakes.yolker.ui.statuses.StatusesScreen
 import com.jdmakes.yolker.ui.statuses.StatusesViewModel
 import com.jdmakes.yolker.ui.stickers.StickersScreen
-import com.jdmakes.yolker.ui.stickers.StickersSubTab
 import com.jdmakes.yolker.ui.stickers.StickersViewModel
 import com.jdmakes.yolker.ui.theme.ThemeMode
 import com.jdmakes.yolker.ui.videonotes.VideoNotesScreen
@@ -66,6 +81,7 @@ import com.jdmakes.yolker.ui.voicenotes.VoiceNotesScreen
 import com.jdmakes.yolker.ui.voicenotes.VoiceNotesViewModel
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun YolkerApp(
     themeMode: ThemeMode,
@@ -98,7 +114,7 @@ fun YolkerApp(
 
     val activeDestination = YolkerDestination.entries.firstOrNull { dest ->
         currentDestination?.hierarchy?.any { it.route == dest.graphRoute } == true
-    } ?: YolkerDestination.Home
+    } ?: YolkerDestination.Stickers
 
     val isTopLevelRoute = YolkerDestination.entries.any { it.rootRoute == currentDestination?.route } ||
         currentDestination == null
@@ -112,10 +128,28 @@ fun YolkerApp(
     val scope = rememberCoroutineScope()
     val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
 
+    val showCompactFabMenu = !isMediumOrWider &&
+        isTopLevelRoute &&
+        !(activeDestination == YolkerDestination.Stickers && stickersState.isSelecting)
+
+    var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(currentDestination?.route, showCompactFabMenu) {
+        if (!showCompactFabMenu) {
+            fabMenuExpanded = false
+        }
+    }
+
     BackHandler(enabled = true) {
-        when (resolveBackAction(currentDestination?.route, activeDestination)) {
+        when (
+            resolveBackAction(
+                currentRoute = currentDestination?.route,
+                activeDestination = activeDestination,
+                isFabMenuExpanded = showCompactFabMenu && fabMenuExpanded,
+            )
+        ) {
+            BackAction.CollapseFabMenu -> fabMenuExpanded = false
             BackAction.PopInDestination -> navController.popBackStack()
-            BackAction.SwitchToHome -> switchDestination(navController, YolkerDestination.Home)
             BackAction.ExitToBackground -> onExitApp()
         }
     }
@@ -131,59 +165,9 @@ fun YolkerApp(
     val navHostContent: @Composable (Modifier) -> Unit = { hostModifier ->
         NavHost(
             navController = navController,
-            startDestination = YolkerDestination.Home.graphRoute,
+            startDestination = YolkerDestination.Stickers.graphRoute,
             modifier = hostModifier,
         ) {
-            navigation(
-                startDestination = YolkerDestination.Home.rootRoute,
-                route = YolkerDestination.Home.graphRoute,
-            ) {
-                composable(YolkerDestination.Home.rootRoute) {
-                    val homeViewModel: HomeViewModel = viewModel(
-                        factory = HomeViewModel.factory(repository = appContainer.stickerRepository),
-                    )
-                    val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
-                    HomeScreen(
-                        uiState = homeState,
-                        onOpenStickers = {
-                            stickersViewModel.selectSubTab(StickersSubTab.AllStickers)
-                            switchDestination(navController, YolkerDestination.Stickers)
-                        },
-                        onOpenStickerPacks = {
-                            stickersViewModel.selectSubTab(StickersSubTab.StickerPacks)
-                            switchDestination(navController, YolkerDestination.Stickers)
-                        },
-                        onOpenStatuses = { switchDestination(navController, YolkerDestination.Statuses) },
-                        onOpenVideoNotes = { switchDestination(navController, YolkerDestination.VideoNotes) },
-                        onOpenVoiceNotes = { switchDestination(navController, YolkerDestination.VoiceNotes) },
-                        onOpenSettings = { navController.navigate(Routes.HOME_SETTINGS) },
-                        onOpenSetupGuide = { navController.navigate(Routes.HOME_SETUP_GUIDE) },
-                    )
-                }
-                composable(Routes.HOME_SETTINGS) {
-                    SettingsScreen(
-                        themeMode = themeMode,
-                        dynamicColor = dynamicColor,
-                        stickersFolderAccess = stickersState.folderAccess,
-                        onBack = { navController.popBackStack() },
-                        onThemeModeChange = onThemeModeChange,
-                        onDynamicColorChange = onDynamicColorChange,
-                        onStickersFolderPicked = stickersViewModel::onFolderPicked,
-                        onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
-                    )
-                }
-                composable(Routes.SETTINGS_ABOUT) {
-                    AboutScreen(
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.HOME_SETUP_GUIDE) {
-                    SetupGuideScreen(
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-            }
-
             navigation(
                 startDestination = YolkerDestination.Stickers.rootRoute,
                 route = YolkerDestination.Stickers.graphRoute,
@@ -194,7 +178,6 @@ fun YolkerApp(
                         initialPickerHintUri = stickersViewModel.initialPickerHintUri(),
                         onFolderPicked = stickersViewModel::onFolderPicked,
                         onRefresh = stickersViewModel::checkAccessAndScanIfReady,
-                        onSelectSubTab = stickersViewModel::selectSubTab,
                         onSelectChipFilter = stickersViewModel::selectChipFilter,
                         onToggleFavorite = stickersViewModel::toggleFavorite,
                         onToggleSelection = stickersViewModel::toggleSelection,
@@ -207,14 +190,37 @@ fun YolkerApp(
                         onAddToPack = stickersViewModel::addStickersToPack,
                         onCreatePackWithStickers = stickersViewModel::createPackWithStickers,
                         onClearPackDialogError = stickersViewModel::clearPackDialogError,
+                        onSnackbarShown = stickersViewModel::clearSnackbar,
+                    )
+                }
+            }
+
+            navigation(
+                startDestination = YolkerDestination.StickerPacks.rootRoute,
+                route = YolkerDestination.StickerPacks.graphRoute,
+            ) {
+                composable(YolkerDestination.StickerPacks.rootRoute) {
+                    StickerPacksScreen(
+                        packs = stickersState.packs,
+                        packDialogError = stickersState.packDialogError,
+                        snackbarMessage = stickersState.snackbarMessage,
                         onOpenPack = { packId ->
-                            navController.navigate(Routes.stickersPackDetail(packId))
+                            navController.navigate(Routes.packDetail(packId))
                         },
+                        onCreateEmptyPack = { name, onCreated ->
+                            stickersViewModel.createPackWithStickers(
+                                name = name,
+                                uris = emptyList(),
+                                clearSelectionAfter = false,
+                                onCreated = onCreated,
+                            )
+                        },
+                        onClearPackDialogError = stickersViewModel::clearPackDialogError,
                         onSnackbarShown = stickersViewModel::clearSnackbar,
                     )
                 }
                 composable(
-                    route = Routes.STICKERS_PACK_DETAIL,
+                    route = Routes.PACK_DETAIL,
                     arguments = listOf(navArgument("packId") { type = NavType.LongType }),
                 ) { entry ->
                     val packId = entry.arguments?.getLong("packId") ?: 0L
@@ -235,8 +241,8 @@ fun YolkerApp(
                         uiState = packState,
                         onBack = { navController.popBackStack() },
                         onOpenStickersTab = {
-                            stickersViewModel.selectSubTab(StickersSubTab.AllStickers)
-                            navController.popBackStack(YolkerDestination.Stickers.rootRoute, inclusive = false)
+                            navController.popBackStack(YolkerDestination.StickerPacks.rootRoute, inclusive = false)
+                            switchDestination(navController, YolkerDestination.Stickers)
                         },
                         onRenamePack = packViewModel::renamePack,
                         onClearRenameError = packViewModel::clearRenameError,
@@ -355,6 +361,28 @@ fun YolkerApp(
                     )
                 }
             }
+
+            navigation(
+                startDestination = YolkerDestination.Settings.rootRoute,
+                route = YolkerDestination.Settings.graphRoute,
+            ) {
+                composable(YolkerDestination.Settings.rootRoute) {
+                    SettingsScreen(
+                        themeMode = themeMode,
+                        dynamicColor = dynamicColor,
+                        stickersFolderAccess = stickersState.folderAccess,
+                        onThemeModeChange = onThemeModeChange,
+                        onDynamicColorChange = onDynamicColorChange,
+                        onStickersFolderPicked = stickersViewModel::onFolderPicked,
+                        onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
+                    )
+                }
+                composable(Routes.SETTINGS_ABOUT) {
+                    AboutScreen(
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
         }
     }
 
@@ -399,32 +427,84 @@ fun YolkerApp(
             )
         }
     } else {
-        Column(modifier = modifier.fillMaxSize()) {
-            val hostModifier = if (isTopLevelRoute) {
-                Modifier
-                    .weight(1f)
-                    .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            } else {
-                Modifier.weight(1f)
-            }
-            navHostContent(hostModifier)
+        Box(modifier = modifier.fillMaxSize()) {
+            navHostContent(Modifier.fillMaxSize())
 
-            if (isTopLevelRoute) {
-                ShortNavigationBar {
-                    YolkerDestination.entries.forEach { dest ->
-                        val selected = dest == activeDestination
+            AnimatedVisibility(
+                visible = showCompactFabMenu && fabMenuExpanded,
+                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClickLabel = "Close navigation menu",
+                        ) { fabMenuExpanded = false },
+                )
+            }
+
+            if (showCompactFabMenu) {
+                val menuDestinations = remember {
+                    YolkerDestination.entries.reversed()
+                }
+                val fabContainerColor = MaterialTheme.colorScheme.primary
+                val fabContentColor = MaterialTheme.colorScheme.onPrimary
+                FloatingActionButtonMenu(
+                    expanded = fabMenuExpanded,
+                    button = {
+                        ToggleFloatingActionButton(
+                            checked = fabMenuExpanded,
+                            onCheckedChange = { fabMenuExpanded = it },
+                            containerColor = { fabContainerColor },
+                        ) {
+                            val activeLabel = stringResource(activeDestination.labelRes)
+                            CompositionLocalProvider(LocalContentColor provides fabContentColor) {
+                                Crossfade(
+                                    targetState = fabMenuExpanded,
+                                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                    label = "fab_menu_icon",
+                                ) { isExpanded ->
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Rounded.Close else activeDestination.selectedIcon,
+                                        contentDescription = if (isExpanded) {
+                                            "Close navigation menu"
+                                        } else {
+                                            "Open navigation menu ($activeLabel)"
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding(),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    menuDestinations.forEach { dest ->
+                        val isActive = dest == activeDestination
                         val label = stringResource(dest.labelRes)
-                        ShortNavigationBarItem(
-                            selected = selected,
-                            onClick = { onDestinationClick(dest) },
+                        FloatingActionButtonMenuItem(
+                            onClick = {
+                                fabMenuExpanded = false
+                                onDestinationClick(dest)
+                            },
                             icon = {
                                 Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = label,
+                                    imageVector = dest.selectedIcon,
+                                    contentDescription = null,
                                 )
                             },
-                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            iconPosition = NavigationItemIconPosition.Top,
+                            text = { Text(label) },
+                            containerColor = if (isActive) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
                         )
                     }
                 }

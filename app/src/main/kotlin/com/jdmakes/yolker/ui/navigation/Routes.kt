@@ -4,17 +4,22 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesomeMotion
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.AutoAwesomeMotion
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.jdmakes.yolker.R
 
+/**
+ * Top-level destinations ordered bottom-to-top ("upwards order") for the M3 FAB Menu.
+ */
 enum class YolkerDestination(
     val graphRoute: String,
     val rootRoute: String,
@@ -22,19 +27,19 @@ enum class YolkerDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    Home(
-        graphRoute = "dest_home",
-        rootRoute = "home/root",
-        labelRes = R.string.nav_home,
-        selectedIcon = Icons.Rounded.Home,
-        unselectedIcon = Icons.Outlined.Home,
-    ),
     Stickers(
         graphRoute = "dest_stickers",
         rootRoute = "stickers/root",
         labelRes = R.string.nav_stickers,
         selectedIcon = Icons.Rounded.Collections,
         unselectedIcon = Icons.Outlined.Collections,
+    ),
+    StickerPacks(
+        graphRoute = "dest_sticker_packs",
+        rootRoute = "sticker_packs/root",
+        labelRes = R.string.nav_sticker_packs,
+        selectedIcon = Icons.Rounded.CollectionsBookmark,
+        unselectedIcon = Icons.Outlined.CollectionsBookmark,
     ),
     Statuses(
         graphRoute = "dest_statuses",
@@ -57,28 +62,34 @@ enum class YolkerDestination(
         selectedIcon = Icons.Rounded.GraphicEq,
         unselectedIcon = Icons.Outlined.GraphicEq,
     ),
+    Settings(
+        graphRoute = "dest_settings",
+        rootRoute = "settings/root",
+        labelRes = R.string.nav_settings,
+        selectedIcon = Icons.Rounded.Settings,
+        unselectedIcon = Icons.Outlined.Settings,
+    ),
 }
 
 object Routes {
-    const val HOME_SETUP_GUIDE = "home/setup_guide"
-    const val HOME_SETTINGS = "home/settings"
+    const val PACK_DETAIL = "sticker_packs/pack/{packId}"
     const val SETTINGS_ABOUT = "settings/about"
-    const val STICKERS_PACK_DETAIL = "stickers/pack/{packId}"
 
-    fun stickersPackDetail(packId: Long): String = "stickers/pack/$packId"
+    fun packDetail(packId: Long): String = "sticker_packs/pack/$packId"
 }
 
 enum class BackAction {
+    CollapseFabMenu,
     PopInDestination,
-    SwitchToHome,
     ExitToBackground,
 }
 
 fun resolveBackAction(
     currentRoute: String?,
     activeDestination: YolkerDestination,
+    isFabMenuExpanded: Boolean = false,
 ): BackAction = when {
+    isFabMenuExpanded -> BackAction.CollapseFabMenu
     currentRoute != null && currentRoute != activeDestination.rootRoute -> BackAction.PopInDestination
-    activeDestination != YolkerDestination.Home -> BackAction.SwitchToHome
     else -> BackAction.ExitToBackground
 }

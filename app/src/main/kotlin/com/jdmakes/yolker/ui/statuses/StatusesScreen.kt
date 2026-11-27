@@ -119,7 +119,12 @@ fun StatusesScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = 76.dp),
+            )
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -247,7 +252,7 @@ fun StatusesScreen(
                     ) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 110.dp),
-                            contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 96.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.fillMaxSize(),

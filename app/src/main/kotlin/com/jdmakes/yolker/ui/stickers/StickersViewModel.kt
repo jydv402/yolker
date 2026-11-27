@@ -28,11 +28,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class StickersSubTab {
-    AllStickers,
-    StickerPacks,
-}
-
 sealed interface StickerChipFilter {
     data object All : StickerChipFilter
     data object Favorites : StickerChipFilter
@@ -51,7 +46,6 @@ sealed interface StickersContentState {
 }
 
 data class StickersUiState(
-    val activeSubTab: StickersSubTab = StickersSubTab.AllStickers,
     val chipFilter: StickerChipFilter = StickerChipFilter.All,
     val isScanning: Boolean = false,
     val totalCount: Int = 0,
@@ -80,7 +74,6 @@ class StickersViewModel(
     private val safScanner: SafScanner,
     private val shareHelper: ShareHelper,
 ) : ViewModel() {
-    private val activeSubTab = MutableStateFlow(StickersSubTab.AllStickers)
     private val chipFilter = MutableStateFlow<StickerChipFilter>(StickerChipFilter.All)
     private val selectedUris = MutableStateFlow<Set<String>>(emptySet())
     private val scanStatus = MutableStateFlow(ScanStatus())
@@ -101,7 +94,6 @@ class StickersViewModel(
         repository.observeStickerCount(),
         filteredStickersFlow,
         repository.observePackSummaries(),
-        activeSubTab,
         chipFilter,
         selectedUris,
         scanStatus,
@@ -111,11 +103,10 @@ class StickersViewModel(
         val filteredStickers = args[1] as List<MediaItemEntity>
         @Suppress("UNCHECKED_CAST")
         val packs = args[2] as List<PackSummary>
-        val subTab = args[3] as StickersSubTab
-        val rawFilter = args[4] as StickerChipFilter
+        val rawFilter = args[3] as StickerChipFilter
         @Suppress("UNCHECKED_CAST")
-        val selected = args[5] as Set<String>
-        val status = args[6] as ScanStatus
+        val selected = args[4] as Set<String>
+        val status = args[5] as ScanStatus
 
         val effectiveFilter = if (rawFilter is StickerChipFilter.Pack && packs.none { it.id == rawFilter.packId }) {
             chipFilter.value = StickerChipFilter.All
@@ -133,7 +124,6 @@ class StickersViewModel(
             status = status,
         )
         StickersUiState(
-            activeSubTab = subTab,
             chipFilter = effectiveFilter,
             isScanning = status.isScanning,
             totalCount = totalCount,
@@ -155,13 +145,6 @@ class StickersViewModel(
     }
 
     fun initialPickerHintUri(): Uri? = safScanner.initialStickersUriHint()
-
-    fun selectSubTab(tab: StickersSubTab) {
-        activeSubTab.value = tab
-        if (tab == StickersSubTab.StickerPacks) {
-            selectedUris.value = emptySet()
-        }
-    }
 
     fun selectChipFilter(filter: StickerChipFilter) {
         chipFilter.value = if (filter != StickerChipFilter.All && chipFilter.value == filter) {
