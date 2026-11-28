@@ -130,7 +130,7 @@ jobs:
             base=$(basename "$apk" .apk)
             abi=${base#app-}
             abi=${abi%-release}
-            cp "$apk" "release-assets/yolker-${TAG}-${abi}.apk"
+            cp "$apk" "release-assets/yolker-${abi}-${TAG}.apk"
           done
           (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh release-assets
