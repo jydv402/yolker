@@ -24,30 +24,39 @@ class BackPolicyTest {
         )
         assertEquals(
             BackAction.PopInDestination,
-            resolveBackAction(Routes.SETTINGS_ABOUT, YolkerDestination.Settings),
+            resolveBackAction(Routes.SETTINGS, YolkerDestination.Statuses),
+        )
+        assertEquals(
+            BackAction.PopInDestination,
+            resolveBackAction(Routes.SETTINGS_ABOUT, YolkerDestination.Statuses),
         )
     }
 
     @Test
     fun `back on any top-level root exits to background`() {
-        YolkerDestination.entries.forEach { destination ->
-            assertEquals(
-                BackAction.ExitToBackground,
-                resolveBackAction(destination.rootRoute, destination),
-            )
-            assertEquals(
-                BackAction.ExitToBackground,
-                resolveBackAction(null, destination),
-            )
-        }
+        YolkerDestination.entries
+            .filter { it != YolkerDestination.Settings }
+            .forEach { destination ->
+                assertEquals(
+                    BackAction.ExitToBackground,
+                    resolveBackAction(destination.rootRoute, destination),
+                )
+                assertEquals(
+                    BackAction.ExitToBackground,
+                    resolveBackAction(null, destination),
+                )
+            }
     }
 
     @Test
-    fun `saved destination restores every valid destination and defaults unknown to Stickers`() {
+    fun `saved destination restores persistable destinations and never restores Settings`() {
         assertEquals(YolkerDestination.Stickers, resolveSavedDestination(null))
         assertEquals(YolkerDestination.Stickers, resolveSavedDestination("Home"))
-        YolkerDestination.entries.forEach { destination ->
-            assertEquals(destination, resolveSavedDestination(destination.name))
-        }
+        assertEquals(YolkerDestination.Stickers, resolveSavedDestination(YolkerDestination.Settings.name))
+        YolkerDestination.entries
+            .filter { it != YolkerDestination.Settings }
+            .forEach { destination ->
+                assertEquals(destination, resolveSavedDestination(destination.name))
+            }
     }
 }

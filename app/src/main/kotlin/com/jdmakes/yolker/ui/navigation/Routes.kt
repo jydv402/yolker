@@ -73,6 +73,7 @@ enum class YolkerDestination(
 
 object Routes {
     const val PACK_DETAIL = "sticker_packs/pack/{packId}"
+    const val SETTINGS = "settings/root"
     const val SETTINGS_ABOUT = "settings/about"
 
     fun packDetail(packId: Long): String = "sticker_packs/pack/$packId"
@@ -94,5 +95,11 @@ fun resolveBackAction(
     else -> BackAction.ExitToBackground
 }
 
-fun resolveSavedDestination(rawName: String?): YolkerDestination =
-    YolkerDestination.entries.firstOrNull { it.name == rawName } ?: YolkerDestination.Stickers
+fun resolveSavedDestination(rawName: String?): YolkerDestination {
+    val parsed = YolkerDestination.entries.firstOrNull { it.name == rawName }
+    return if (parsed != null && parsed != YolkerDestination.Settings) {
+        parsed
+    } else {
+        YolkerDestination.Stickers
+    }
+}

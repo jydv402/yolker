@@ -79,6 +79,7 @@ class PrefsStore(context: Context) {
         resolveSavedDestination(prefs.getString(KEY_LAST_DESTINATION, null))
 
     fun saveLastDestination(destination: YolkerDestination) {
+        if (destination == YolkerDestination.Settings) return
         prefs.edit { putString(KEY_LAST_DESTINATION, destination.name) }
     }
 

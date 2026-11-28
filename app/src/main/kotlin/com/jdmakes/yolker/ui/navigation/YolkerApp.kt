@@ -111,13 +111,16 @@ fun YolkerApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val currentRoute = currentDestination?.route
 
-    val activeDestination = YolkerDestination.entries.firstOrNull { dest ->
-        currentDestination?.hierarchy?.any { it.route == dest.graphRoute } == true
-    } ?: initialDestination
+    val isOnSettings = currentRoute == Routes.SETTINGS || currentRoute == Routes.SETTINGS_ABOUT
+    val underlyingDestination = YolkerDestination.entries
+        .filter { it != YolkerDestination.Settings }
+        .firstOrNull { dest ->
+            currentDestination?.hierarchy?.any { it.route == dest.graphRoute } == true
+        } ?: initialDestination
 
-    val isTopLevelRoute = YolkerDestination.entries.any { it.rootRoute == currentDestination?.route } ||
-        currentDestination == null
+    val activeDestination = if (isOnSettings) YolkerDestination.Settings else underlyingDestination
 
     val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
     val isMediumOrWider = windowSizeClass.isWidthAtLeastBreakpoint(
@@ -128,21 +131,23 @@ fun YolkerApp(
     val scope = rememberCoroutineScope()
     val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
 
+    var packDetailEditingOrder by remember { mutableStateOf(false) }
+
     val showCompactFabMenu = !isMediumOrWider &&
-        isTopLevelRoute &&
-        !(activeDestination == YolkerDestination.Stickers && stickersState.isSelecting)
+        !(activeDestination == YolkerDestination.Stickers && stickersState.isSelecting) &&
+        !(currentRoute == Routes.PACK_DETAIL && packDetailEditingOrder)
 
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(currentDestination?.route, showCompactFabMenu) {
+    LaunchedEffect(currentRoute, showCompactFabMenu) {
         if (!showCompactFabMenu) {
             fabMenuExpanded = false
         }
     }
 
-    LaunchedEffect(currentDestination?.route, activeDestination) {
-        if (currentDestination != null) {
-            appContainer.prefsStore.saveLastDestination(activeDestination)
+    LaunchedEffect(currentRoute, isOnSettings, underlyingDestination) {
+        if (currentDestination != null && !isOnSettings) {
+            appContainer.prefsStore.saveLastDestination(underlyingDestination)
         }
     }
 
@@ -151,10 +156,20 @@ fun YolkerApp(
     }
 
     val onDestinationClick: (YolkerDestination) -> Unit = { dest ->
-        if (dest == activeDestination) {
-            navController.popBackStack(dest.rootRoute, inclusive = false)
-        } else {
-            switchDestination(navController, dest)
+        when {
+            dest == YolkerDestination.Settings -> {
+                when (currentRoute) {
+                    Routes.SETTINGS_ABOUT -> navController.popBackStack(Routes.SETTINGS, inclusive = false)
+                    Routes.SETTINGS -> Unit
+                    else -> navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                }
+            }
+            !isOnSettings && dest == underlyingDestination -> {
+                navController.popBackStack(dest.rootRoute, inclusive = false)
+            }
+            else -> {
+                switchDestination(navController, dest)
+            }
         }
     }
 
@@ -250,6 +265,7 @@ fun YolkerApp(
                         onShareSingle = packViewModel::shareSingle,
                         onExportSticker = packViewModel::exportSticker,
                         onSnackbarShown = packViewModel::clearSnackbar,
+                        onEditOrderModeChange = { packDetailEditingOrder = it },
                     )
                 }
             }
@@ -358,26 +374,22 @@ fun YolkerApp(
                 }
             }
 
-            navigation(
-                startDestination = YolkerDestination.Settings.rootRoute,
-                route = YolkerDestination.Settings.graphRoute,
-            ) {
-                composable(YolkerDestination.Settings.rootRoute) {
-                    SettingsScreen(
-                        themeMode = themeMode,
-                        dynamicColor = dynamicColor,
-                        stickersFolderAccess = stickersState.folderAccess,
-                        onThemeModeChange = onThemeModeChange,
-                        onDynamicColorChange = onDynamicColorChange,
-                        onStickersFolderPicked = stickersViewModel::onFolderPicked,
-                        onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
-                    )
-                }
-                composable(Routes.SETTINGS_ABOUT) {
-                    AboutScreen(
-                        onBack = { navController.popBackStack() },
-                    )
-                }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    themeMode = themeMode,
+                    dynamicColor = dynamicColor,
+                    stickersFolderAccess = stickersState.folderAccess,
+                    onBack = { navController.popBackStack() },
+                    onThemeModeChange = onThemeModeChange,
+                    onDynamicColorChange = onDynamicColorChange,
+                    onStickersFolderPicked = stickersViewModel::onFolderPicked,
+                    onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
+                )
+            }
+            composable(Routes.SETTINGS_ABOUT) {
+                AboutScreen(
+                    onBack = { navController.popBackStack() },
+                )
             }
         }
     }

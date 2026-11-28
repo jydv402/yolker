@@ -93,6 +93,7 @@ fun SettingsScreen(
     themeMode: ThemeMode,
     dynamicColor: Boolean,
     stickersFolderAccess: FolderAccessState,
+    onBack: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onStickersFolderPicked: (Uri?) -> Unit,
@@ -200,6 +201,11 @@ fun SettingsScreen(
         topBar = {
             MediumFlexibleTopAppBar(
                 scrollBehavior = scrollBehavior,
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
                 title = { Text("Settings") },
             )
         },

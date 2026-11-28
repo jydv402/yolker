@@ -44,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,7 @@ fun PackDetailScreen(
     onShareSingle: (StickerItem) -> Unit,
     onExportSticker: (sourceUri: String, destUri: Uri) -> Unit,
     onSnackbarShown: () -> Unit,
+    onEditOrderModeChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -88,6 +90,13 @@ fun PackDetailScreen(
     var selectedUriForOrder by remember { mutableStateOf<String?>(null) }
     var previewedUri by remember { mutableStateOf<String?>(null) }
     var pendingExportUri by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(isEditOrderMode) {
+        onEditOrderModeChange(isEditOrderMode)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onEditOrderModeChange(false) }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("image/webp"),
@@ -128,7 +137,12 @@ fun PackDetailScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = if (isEditOrderMode) 0.dp else 76.dp),
+            )
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -254,7 +268,7 @@ fun PackDetailScreen(
                     val context = LocalContext.current
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 96.dp),
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
