@@ -61,8 +61,6 @@ android {
             )
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
-            } else if (providers.environmentVariable("CI").orNull == "true") {
-                error("Release signing credentials are missing in CI.")
             }
         }
     }
@@ -88,6 +86,16 @@ android {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+if (!hasReleaseSigning && providers.environmentVariable("CI").orNull == "true") {
+    tasks.configureEach {
+        if (name == "packageRelease" || name == "packageReleaseBundle") {
+            doFirst {
+                error("Release signing credentials are missing in CI.")
+            }
+        }
+    }
 }
 
 dependencies {
