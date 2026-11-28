@@ -74,7 +74,6 @@ enum class YolkerDestination(
 object Routes {
     const val PACK_DETAIL = "sticker_packs/pack/{packId}"
     const val SETTINGS = "settings/root"
-    const val SETTINGS_ABOUT = "settings/about"
 
     fun packDetail(packId: Long): String = "sticker_packs/pack/$packId"
 }

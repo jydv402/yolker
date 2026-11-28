@@ -89,6 +89,12 @@ class PrefsStore(context: Context) {
         return shouldShow
     }
 
+    fun loadLastUpdateCheckMs(): Long = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+
+    fun saveLastUpdateCheckMs(timestampMs: Long) {
+        prefs.edit { putLong(KEY_LAST_UPDATE_CHECK_MS, timestampMs) }
+    }
+
     companion object {
         private const val PREFS_NAME = "yolker_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
@@ -97,6 +103,7 @@ class PrefsStore(context: Context) {
         private const val KEY_KEYBOARD_HEIGHT_DP = "keyboard_height_dp"
         private const val KEY_LAST_DESTINATION = "last_destination"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
+        private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
         private val LEGACY_FOLDER_KEYS = listOf(
             "sticker_tree_uri",
             "statuses_tree_uri",
@@ -104,6 +111,7 @@ class PrefsStore(context: Context) {
             "voice_notes_tree_uri",
         )
 
+        const val UPDATE_CHECK_COOLDOWN_MS = 12L * 60L * 60L * 1000L
         const val DEFAULT_KEYBOARD_HEIGHT_DP = 330
         const val MIN_KEYBOARD_HEIGHT_DP = 240
         const val MAX_KEYBOARD_HEIGHT_DP = 420
@@ -113,6 +121,12 @@ class PrefsStore(context: Context) {
             onboardingCompleted: Boolean,
             hasMediaTreeUri: Boolean,
         ): Boolean = !onboardingCompleted && !hasMediaTreeUri
+
+        fun shouldAutoCheckForUpdate(
+            lastCheckedMs: Long,
+            nowMs: Long,
+            cooldownMs: Long = UPDATE_CHECK_COOLDOWN_MS,
+        ): Boolean = lastCheckedMs <= 0L || (nowMs - lastCheckedMs) >= cooldownMs
 
         fun snapKeyboardHeightDp(rawDp: Int): Int {
             val clamped = rawDp.coerceIn(MIN_KEYBOARD_HEIGHT_DP, MAX_KEYBOARD_HEIGHT_DP)

@@ -1,6 +1,5 @@
 package com.jdmakes.yolker.ui.settings
 
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,8 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,26 +14,36 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Height
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
@@ -44,13 +51,15 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +70,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -68,14 +80,18 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jdmakes.yolker.YolkerApplication
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.PickFolderResult
 import com.jdmakes.yolker.data.PrefsStore
 import com.jdmakes.yolker.data.SafScanner
 import com.jdmakes.yolker.data.WhatsAppMediaFolder
+import com.jdmakes.yolker.data.update.AppVersion
 import com.jdmakes.yolker.ime.ImeSetupHelper
 import com.jdmakes.yolker.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
@@ -84,7 +100,6 @@ import kotlin.math.roundToInt
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalLayoutApi::class,
 )
 @Composable
 fun SettingsScreen(
@@ -94,7 +109,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
-    onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -102,25 +116,14 @@ fun SettingsScreen(
     val safScanner = container.safScanner
     val prefsStore = container.prefsStore
     val liveStickerSource = container.liveStickerSource
+    val appUpdateController = container.appUpdateController
+    val updateState by appUpdateController.state.collectAsStateWithLifecycle()
+
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    val versionLabel = remember(context) {
-        runCatching {
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    context.packageName,
-                    PackageManager.PackageInfoFlags.of(0),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0)
-            }
-            info.versionName ?: "1.0.0"
-        }.getOrDefault("1.0.0")
-    }
+    val versionName = remember(context) { AppVersion.getInstalledVersionName(context) }
 
     var imeEnabled by remember { mutableStateOf(ImeSetupHelper.isYolkerImeEnabled(context)) }
     var keyboardHeightDp by remember { mutableIntStateOf(prefsStore.loadKeyboardHeightDp()) }
@@ -144,6 +147,12 @@ fun SettingsScreen(
         refreshMediaFolder()
     }
 
+    LaunchedEffect(appUpdateController) {
+        appUpdateController.statusMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
     LifecycleResumeEffect(Unit) {
         imeEnabled = ImeSetupHelper.isYolkerImeEnabled(context)
         keyboardHeightDp = prefsStore.loadKeyboardHeightDp()
@@ -153,7 +162,7 @@ fun SettingsScreen(
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
+    ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             when (val result = liveStickerSource.inspectAndScanPickedFolder(uri)) {
@@ -186,15 +195,24 @@ fun SettingsScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 76.dp),
+                modifier = Modifier.padding(bottom = 84.dp),
             )
         },
         topBar = {
             MediumFlexibleTopAppBar(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    FilledTonalIconButton(
+                        onClick = onBack,
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                        )
                     }
                 },
                 title = { Text("Settings") },
@@ -215,7 +233,7 @@ fun SettingsScreen(
                     top = innerPadding.calculateTopPadding() + 8.dp,
                     bottom = innerPadding.calculateBottomPadding() + 96.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
                 item(key = "section_appearance") {
                     SettingsSection(title = "Appearance") {
@@ -227,26 +245,30 @@ fun SettingsScreen(
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                             colors = rowColors,
                             leadingContent = {
-                                Icon(Icons.Rounded.DarkMode, contentDescription = null)
+                                SettingsLeadingBadge(
+                                    icon = Icons.Rounded.DarkMode,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    shape = MaterialShapes.Cookie9Sided.toShape(),
+                                )
                             },
                             supportingContent = {
-                                Column {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
                                         text = "Choose light, dark, or system default",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    Spacer(Modifier.height(10.dp))
-                                    FlowRow(
+                                    Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(
                                             ButtonGroupDefaults.ConnectedSpaceBetween,
                                         ),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         ThemeMode.entries.forEachIndexed { index, mode ->
+                                            val selected = mode == themeMode
                                             ToggleButton(
-                                                checked = mode == themeMode,
+                                                checked = selected,
                                                 onCheckedChange = { checked ->
                                                     if (checked) onThemeModeChange(mode)
                                                 },
@@ -256,9 +278,23 @@ fun SettingsScreen(
                                                         ButtonGroupDefaults.connectedTrailingButtonShapes()
                                                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                                 },
-                                                modifier = Modifier.semantics { role = Role.RadioButton },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .semantics { role = Role.RadioButton },
                                             ) {
-                                                Text(mode.name)
+                                                if (selected) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(ToggleButtonDefaults.IconSize),
+                                                    )
+                                                    Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
+                                                }
+                                                Text(
+                                                    text = mode.name,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
                                         }
                                     }
@@ -268,6 +304,7 @@ fun SettingsScreen(
                             Text("Theme")
                         }
 
+                        val dynamicChecked = supportsDynamicColor && dynamicColor
                         SegmentedListItem(
                             onClick = {
                                 if (supportsDynamicColor) onDynamicColorChange(!dynamicColor)
@@ -276,7 +313,12 @@ fun SettingsScreen(
                             shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
                             colors = rowColors,
                             leadingContent = {
-                                Icon(Icons.Rounded.Palette, contentDescription = null)
+                                SettingsLeadingBadge(
+                                    icon = Icons.Rounded.Palette,
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    shape = MaterialShapes.Clover4Leaf.toShape(),
+                                )
                             },
                             supportingContent = {
                                 Text(
@@ -289,14 +331,25 @@ fun SettingsScreen(
                             },
                             trailingContent = {
                                 Switch(
-                                    checked = supportsDynamicColor && dynamicColor,
+                                    checked = dynamicChecked,
                                     onCheckedChange = null,
                                     enabled = supportsDynamicColor,
+                                    thumbContent = {
+                                        Icon(
+                                            imageVector = if (dynamicChecked) {
+                                                Icons.Rounded.Check
+                                            } else {
+                                                Icons.Rounded.Close
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(SwitchDefaults.IconSize),
+                                        )
+                                    },
                                 )
                             },
                             modifier = Modifier.semantics {
                                 role = Role.Switch
-                                toggleableState = ToggleableState(supportsDynamicColor && dynamicColor)
+                                toggleableState = ToggleableState(dynamicChecked)
                             },
                         ) {
                             Text("Material You dynamic color")
@@ -311,7 +364,12 @@ fun SettingsScreen(
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
                             colors = rowColors,
                             leadingContent = {
-                                Icon(Icons.Rounded.Keyboard, contentDescription = null)
+                                SettingsLeadingBadge(
+                                    icon = Icons.Rounded.Keyboard,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    shape = MaterialShapes.SoftBurst.toShape(),
+                                )
                             },
                             supportingContent = {
                                 Text(
@@ -323,10 +381,19 @@ fun SettingsScreen(
                                 )
                             },
                             trailingContent = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    SettingsStatusPill(
+                                        text = if (imeEnabled) "Enabled" else "Off",
+                                        active = imeEnabled,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                    )
+                                }
                             },
                         ) {
                             Text("Keyboard settings")
@@ -338,7 +405,12 @@ fun SettingsScreen(
                             shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
                             colors = rowColors,
                             leadingContent = {
-                                Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
+                                SettingsLeadingBadge(
+                                    icon = Icons.Rounded.SwapHoriz,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    shape = CircleShape,
+                                )
                             },
                             supportingContent = {
                                 Text(
@@ -386,7 +458,12 @@ fun SettingsScreen(
                             shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
                             colors = rowColors,
                             leadingContent = {
-                                Icon(Icons.Rounded.Height, contentDescription = null)
+                                SettingsLeadingBadge(
+                                    icon = Icons.Rounded.Height,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    shape = MaterialShapes.Sunny.toShape(),
+                                )
                             },
                             supportingContent = {
                                 Column {
@@ -426,15 +503,25 @@ fun SettingsScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                        TextButton(
+                                        FilledTonalButton(
                                             enabled = imeEnabled &&
                                                 keyboardHeightDp != PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP,
                                             onClick = {
                                                 keyboardHeightDp = PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP
                                                 prefsStore.saveKeyboardHeightDp(PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP)
                                             },
+                                            shapes = ButtonDefaults.shapesFor(ButtonDefaults.ExtraSmallContainerHeight),
+                                            contentPadding = ButtonDefaults.contentPaddingFor(
+                                                ButtonDefaults.ExtraSmallContainerHeight,
+                                            ),
+                                            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
                                         ) {
-                                            Text("Reset")
+                                            Text(
+                                                text = "Reset",
+                                                style = ButtonDefaults.textStyleFor(
+                                                    ButtonDefaults.ExtraSmallContainerHeight,
+                                                ),
+                                            )
                                         }
                                     }
                                 }
@@ -472,7 +559,12 @@ fun SettingsScreen(
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
                             colors = rowColors,
                             leadingContent = {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                                SettingsLeadingBadge(
+                                    icon = Icons.Rounded.FolderOpen,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    shape = MaterialShapes.Flower.toShape(),
+                                )
                             },
                             supportingContent = { Text(statusLabel) },
                             trailingContent = {
@@ -495,40 +587,74 @@ fun SettingsScreen(
                     }
                 }
 
-                item(key = "section_about") {
-                    SettingsSection(title = "About") {
+                item(key = "section_updates") {
+                    SettingsSection(title = "Updates & Info") {
                         SegmentedListItem(
-                            onClick = onOpenAbout,
+                            onClick = {
+                                appUpdateController.checkManually(
+                                    currentVersion = versionName,
+                                    supportedAbis = Build.SUPPORTED_ABIS.toList(),
+                                )
+                            },
+                            enabled = !updateState.isChecking,
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                             colors = rowColors,
                             leadingContent = {
-                                Icon(Icons.Rounded.Info, contentDescription = null)
-                            },
-                            supportingContent = {
-                                Text("On-device WhatsApp media & sticker utility")
-                            },
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
+                                SettingsLeadingBadge(
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    shape = MaterialShapes.Cookie6Sided.toShape(),
                                 )
                             },
+                            supportingContent = {
+                                Text(
+                                    if (updateState.isChecking) {
+                                        "Checking GitHub Releases…"
+                                    } else {
+                                        "Check GitHub Releases for a newer version"
+                                    },
+                                )
+                            },
+                            trailingContent = {
+                                if (updateState.isChecking) {
+                                    LoadingIndicator(modifier = Modifier.size(30.dp))
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = "Check for updates",
+                                    )
+                                }
+                            },
                         ) {
-                            Text("About Yolker")
+                            Text("Check for updates")
                         }
 
                         SegmentedListItem(
                             onClick = {
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Yolker v$versionLabel")
+                                    snackbarHostState.showSnackbar("Yolker v$versionName")
                                 }
                             },
                             shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
                             colors = rowColors,
                             leadingContent = {
-                                Icon(Icons.Rounded.Verified, contentDescription = null)
+                                SettingsLeadingBadge(
+                                    icon = Icons.Rounded.Verified,
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    shape = CircleShape,
+                                )
                             },
-                            supportingContent = { Text(versionLabel) },
+                            supportingContent = {
+                                Text("Android ${Build.VERSION.RELEASE} • Offline-first WhatsApp companion")
+                            },
+                            trailingContent = {
+                                SettingsStatusPill(
+                                    text = "v$versionName",
+                                    active = true,
+                                )
+                            },
                         ) {
                             Text("Version")
                         }
@@ -553,44 +679,58 @@ private fun SettingsSection(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
         )
         content()
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen(
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun SettingsLeadingBadge(
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    shape: Shape,
 ) {
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                title = { Text("About Yolker") },
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                text = "Material You WhatsApp sticker & media utility with a dedicated sticker keyboard.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Surface(
+        modifier = Modifier.size(40.dp),
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsStatusPill(
+    text: String,
+    active: Boolean,
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (active) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        contentColor = if (active) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
     }
 }

@@ -13,6 +13,19 @@ val keystoreProps = Properties().apply {
     }
 }
 
+val signingStoreFile = keystoreProps.getProperty("storeFile")
+    ?: providers.environmentVariable("SIGNING_STORE_FILE").orNull
+val signingStorePassword = keystoreProps.getProperty("storePassword")
+    ?: providers.environmentVariable("SIGNING_STORE_PASSWORD").orNull
+val signingKeyAlias = keystoreProps.getProperty("keyAlias")
+    ?: providers.environmentVariable("SIGNING_KEY_ALIAS").orNull
+val signingKeyPassword = keystoreProps.getProperty("keyPassword")
+    ?: providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull
+val hasReleaseSigning = !signingStoreFile.isNullOrBlank() &&
+    !signingStorePassword.isNullOrBlank() &&
+    !signingKeyAlias.isNullOrBlank() &&
+    !signingKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.jdmakes.yolker"
     compileSdk = 37
@@ -22,18 +35,18 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "0.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        if (keystorePropsFile.exists()) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+                storeFile = rootProject.file(signingStoreFile!!)
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
             }
         }
     }
@@ -46,8 +59,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (keystorePropsFile.exists()) {
+            if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (providers.environmentVariable("CI").orNull == "true") {
+                error("Release signing credentials are missing in CI.")
             }
         }
     }
@@ -104,6 +119,7 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.org.json)
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

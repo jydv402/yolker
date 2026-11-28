@@ -26,10 +26,6 @@ class BackPolicyTest {
             BackAction.PopInDestination,
             resolveBackAction(Routes.SETTINGS, YolkerDestination.Statuses),
         )
-        assertEquals(
-            BackAction.PopInDestination,
-            resolveBackAction(Routes.SETTINGS_ABOUT, YolkerDestination.Statuses),
-        )
     }
 
     @Test

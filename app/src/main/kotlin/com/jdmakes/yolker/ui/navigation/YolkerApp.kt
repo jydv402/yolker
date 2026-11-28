@@ -1,5 +1,6 @@
 package com.jdmakes.yolker.ui.navigation
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -51,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -64,16 +66,17 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.window.core.layout.WindowSizeClass
 import com.jdmakes.yolker.YolkerApplication
+import com.jdmakes.yolker.data.update.AppVersion
 import com.jdmakes.yolker.ui.packs.PackDetailScreen
 import com.jdmakes.yolker.ui.packs.PackDetailViewModel
 import com.jdmakes.yolker.ui.packs.StickerPacksScreen
-import com.jdmakes.yolker.ui.settings.AboutScreen
 import com.jdmakes.yolker.ui.settings.SettingsScreen
 import com.jdmakes.yolker.ui.statuses.StatusesScreen
 import com.jdmakes.yolker.ui.statuses.StatusesViewModel
 import com.jdmakes.yolker.ui.stickers.StickersScreen
 import com.jdmakes.yolker.ui.stickers.StickersViewModel
 import com.jdmakes.yolker.ui.theme.ThemeMode
+import com.jdmakes.yolker.ui.update.UpdateAvailableSheet
 import com.jdmakes.yolker.ui.videonotes.VideoNotesScreen
 import com.jdmakes.yolker.ui.videonotes.VideoNotesViewModel
 import com.jdmakes.yolker.ui.voicenotes.VoiceNotesScreen
@@ -91,6 +94,9 @@ fun YolkerApp(
 ) {
     val context = LocalContext.current
     val appContainer = (context.applicationContext as YolkerApplication).container
+    val appUpdateController = appContainer.appUpdateController
+    val updateState by appUpdateController.state.collectAsStateWithLifecycle()
+    val installedVersionName = remember(context) { AppVersion.getInstalledVersionName(context) }
     val initialDestination = remember { appContainer.prefsStore.loadLastDestination() }
     val stickersViewModel: StickersViewModel = viewModel(
         factory = StickersViewModel.factory(
@@ -108,12 +114,30 @@ fun YolkerApp(
         }
     }
 
+    LaunchedEffect(appUpdateController, installedVersionName) {
+        appUpdateController.checkOnStartupIfDue(
+            currentVersion = installedVersionName,
+            supportedAbis = Build.SUPPORTED_ABIS.toList(),
+        )
+    }
+
+    LaunchedEffect(appUpdateController) {
+        appUpdateController.launchIntents.collect { intent ->
+            runCatching { context.startActivity(intent) }
+        }
+    }
+
+    LifecycleResumeEffect(appUpdateController) {
+        appUpdateController.onAppResumed()
+        onPauseOrDispose {}
+    }
+
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val currentRoute = currentDestination?.route
 
-    val isOnSettings = currentRoute == Routes.SETTINGS || currentRoute == Routes.SETTINGS_ABOUT
+    val isOnSettings = currentRoute == Routes.SETTINGS
     val underlyingDestination = YolkerDestination.entries
         .filter { it != YolkerDestination.Settings }
         .firstOrNull { dest ->
@@ -158,10 +182,8 @@ fun YolkerApp(
     val onDestinationClick: (YolkerDestination) -> Unit = { dest ->
         when {
             dest == YolkerDestination.Settings -> {
-                when (currentRoute) {
-                    Routes.SETTINGS_ABOUT -> navController.popBackStack(Routes.SETTINGS, inclusive = false)
-                    Routes.SETTINGS -> Unit
-                    else -> navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                if (currentRoute != Routes.SETTINGS) {
+                    navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
                 }
             }
             !isOnSettings && dest == underlyingDestination -> {
@@ -385,12 +407,6 @@ fun YolkerApp(
                     onBack = { navController.popBackStack() },
                     onThemeModeChange = onThemeModeChange,
                     onDynamicColorChange = onDynamicColorChange,
-                    onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
-                )
-            }
-            composable(Routes.SETTINGS_ABOUT) {
-                AboutScreen(
-                    onBack = { navController.popBackStack() },
                 )
             }
         }
@@ -520,6 +536,18 @@ fun YolkerApp(
                 }
             }
         }
+    }
+
+    updateState.activeUpdate?.let { update ->
+        UpdateAvailableSheet(
+            currentVersionName = installedVersionName,
+            update = update,
+            downloadState = updateState.downloadState,
+            onUpdateNow = appUpdateController::startDownload,
+            onCancelDownload = appUpdateController::cancelDownload,
+            onInstallApk = appUpdateController::requestInstallOrLaunch,
+            onDismiss = appUpdateController::dismissSheet,
+        )
     }
 }
 

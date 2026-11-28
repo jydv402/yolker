@@ -9,6 +9,8 @@ import com.jdmakes.yolker.data.PrefsStore
 import com.jdmakes.yolker.data.SafScanner
 import com.jdmakes.yolker.data.StickerRepository
 import com.jdmakes.yolker.data.db.YolkerDatabase
+import com.jdmakes.yolker.data.update.AppUpdateController
+import com.jdmakes.yolker.data.update.AppUpdateRepository
 import com.jdmakes.yolker.share.ShareHelper
 
 class AppContainer(context: Context) {
@@ -50,5 +52,13 @@ class AppContainer(context: Context) {
 
     val shareHelper: ShareHelper by lazy {
         ShareHelper(appContext)
+    }
+
+    val appUpdateRepository: AppUpdateRepository by lazy {
+        AppUpdateRepository(appContext)
+    }
+
+    val appUpdateController: AppUpdateController by lazy {
+        AppUpdateController(appUpdateRepository, prefsStore)
     }
 }
