@@ -24,8 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -54,32 +56,37 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.PrefsStore
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.StickerItem
 import com.jdmakes.yolker.data.db.PackSummary
 
 sealed interface ImeFilter {
     data object Recent : ImeFilter
+    data object Favorites : ImeFilter
     data object All : ImeFilter
     data class Pack(val packId: Long) : ImeFilter
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StickerKeyboardUi(
     activeFilter: ImeFilter,
     packs: List<PackSummary>,
-    stickers: List<MediaItemEntity>,
-    totalIndexedCount: Int,
-    previewSticker: MediaItemEntity?,
+    stickers: List<StickerItem>,
+    folderAccess: FolderAccessState,
+    isScanning: Boolean,
+    previewSticker: StickerItem?,
     isCommitting: Boolean,
     errorBanner: String?,
     onSelectFilter: (ImeFilter) -> Unit,
-    onStickerClick: (MediaItemEntity) -> Unit,
-    onConfirmSend: (MediaItemEntity) -> Unit,
+    onStickerClick: (StickerItem) -> Unit,
+    onConfirmSend: (StickerItem) -> Unit,
     onCancelPreview: () -> Unit,
-    onShareInstead: (MediaItemEntity) -> Unit,
+    onShareInstead: (StickerItem) -> Unit,
     onDismissError: () -> Unit,
     onOpenApp: () -> Unit,
+    onRefresh: () -> Unit,
     onSwitchKeyboard: () -> Unit,
     keyboardHeight: Dp = PrefsStore.DEFAULT_KEYBOARD_HEIGHT_DP.dp,
     modifier: Modifier = Modifier,
@@ -112,7 +119,7 @@ fun StickerKeyboardUi(
                         FilterChip(
                             selected = activeFilter == ImeFilter.Recent,
                             onClick = { onSelectFilter(ImeFilter.Recent) },
-                            label = { Text("Recent") },
+                            label = { Text("Recents") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.History,
@@ -129,6 +136,20 @@ fun StickerKeyboardUi(
                             label = { Text("All") },
                         )
                     }
+                    item {
+                        FilterChip(
+                            selected = activeFilter == ImeFilter.Favorites,
+                            onClick = { onSelectFilter(ImeFilter.Favorites) },
+                            label = { Text("Favorites") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Favorite,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
                     items(packs, key = { it.id }) { pack ->
                         FilterChip(
                             selected = activeFilter == ImeFilter.Pack(pack.id),
@@ -142,6 +163,12 @@ fun StickerKeyboardUi(
                             },
                         )
                     }
+                }
+                IconButton(onClick = onRefresh, enabled = !isScanning) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh stickers",
+                    )
                 }
                 IconButton(onClick = onSwitchKeyboard) {
                     Icon(
@@ -204,9 +231,31 @@ fun StickerKeyboardUi(
                             onCancel = onCancelPreview,
                         )
                     }
-                    totalIndexedCount == 0 -> {
+                    activeFilter == ImeFilter.All && isScanning && stickers.isEmpty() -> {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            LoadingIndicator()
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "Loading stickers…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    activeFilter == ImeFilter.All && folderAccess !is FolderAccessState.Ready && stickers.isEmpty() -> {
                         ImeEmptyMessage(
-                            message = "No stickers indexed yet. Open Yolker to select your WhatsApp Stickers folder.",
+                            message = "Grant access to your WhatsApp Stickers folder in Yolker to browse stickers here.",
+                            actionLabel = "Open Yolker",
+                            onAction = onOpenApp,
+                        )
+                    }
+                    stickers.isEmpty() && activeFilter == ImeFilter.All -> {
+                        ImeEmptyMessage(
+                            message = "No stickers found in your WhatsApp Stickers folder.",
                             actionLabel = "Open Yolker",
                             onAction = onOpenApp,
                         )
@@ -214,6 +263,13 @@ fun StickerKeyboardUi(
                     stickers.isEmpty() && activeFilter == ImeFilter.Recent -> {
                         ImeEmptyMessage(
                             message = "Stickers you send with this keyboard appear here.",
+                            actionLabel = "Browse all",
+                            onAction = { onSelectFilter(ImeFilter.All) },
+                        )
+                    }
+                    stickers.isEmpty() && activeFilter == ImeFilter.Favorites -> {
+                        ImeEmptyMessage(
+                            message = "No favorite stickers yet. Tap the heart on any sticker in Yolker.",
                             actionLabel = "Browse all",
                             onAction = { onSelectFilter(ImeFilter.All) },
                         )
@@ -282,7 +338,7 @@ fun StickerKeyboardUi(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ImePreviewPane(
-    sticker: MediaItemEntity,
+    sticker: StickerItem,
     isCommitting: Boolean,
     onConfirmSend: () -> Unit,
     onCancel: () -> Unit,

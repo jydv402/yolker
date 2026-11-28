@@ -71,7 +71,7 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.jdmakes.yolker.data.FolderAccessState
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.StickerItem
 import com.jdmakes.yolker.data.db.PackSummary
 import com.jdmakes.yolker.ui.common.EmptyOrErrorState
 import com.jdmakes.yolker.ui.common.ExpressiveLoadingState
@@ -86,11 +86,11 @@ fun StickersScreen(
     onFolderPicked: (Uri?) -> Unit,
     onRefresh: () -> Unit,
     onSelectChipFilter: (StickerChipFilter) -> Unit,
-    onToggleFavorite: (MediaItemEntity) -> Unit,
+    onToggleFavorite: (StickerItem) -> Unit,
     onToggleSelection: (String) -> Unit,
     onClearSelection: () -> Unit,
     onShareSelected: () -> Unit,
-    onShareSingle: (MediaItemEntity) -> Unit,
+    onShareSingle: (StickerItem) -> Unit,
     onExportSticker: (sourceUri: String, destUri: Uri) -> Unit,
     onAddToPack: (PackSummary, List<String>, Boolean, () -> Unit) -> Unit,
     onCreatePackWithStickers: (String, List<String>, Boolean, (Long) -> Unit) -> Unit,
@@ -476,7 +476,7 @@ private fun StickerFilterChipsRow(
 
 @Composable
 private fun StickerGridCell(
-    sticker: MediaItemEntity,
+    sticker: StickerItem,
     isSelected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,

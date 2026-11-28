@@ -5,14 +5,16 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [
-        MediaItemEntity::class,
+        FavoriteStickerEntity::class,
+        RecentStickerEntity::class,
         PackEntity::class,
         PackMediaEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class YolkerDatabase : RoomDatabase() {
-    abstract fun mediaDao(): MediaDao
+    abstract fun favoriteDao(): FavoriteDao
+    abstract fun recentDao(): RecentDao
     abstract fun packDao(): PackDao
 }

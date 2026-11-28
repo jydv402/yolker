@@ -95,6 +95,7 @@ fun YolkerApp(
     val stickersViewModel: StickersViewModel = viewModel(
         factory = StickersViewModel.factory(
             repository = appContainer.stickerRepository,
+            liveStickerSource = appContainer.liveStickerSource,
             safScanner = appContainer.safScanner,
             shareHelper = appContainer.shareHelper,
         ),
@@ -223,6 +224,7 @@ fun YolkerApp(
                         factory = PackDetailViewModel.factory(
                             packId = packId,
                             repository = appContainer.stickerRepository,
+                            liveStickerSource = appContainer.liveStickerSource,
                             shareHelper = appContainer.shareHelper,
                         ),
                     )

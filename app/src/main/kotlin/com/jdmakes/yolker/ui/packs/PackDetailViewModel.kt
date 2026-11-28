@@ -5,10 +5,13 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.jdmakes.yolker.data.LiveStickerSource
+import com.jdmakes.yolker.data.LiveStickersSnapshot
 import com.jdmakes.yolker.data.PackWriteResult
+import com.jdmakes.yolker.data.StickerItem
 import com.jdmakes.yolker.data.StickerRepository
-import com.jdmakes.yolker.data.db.MediaItemEntity
 import com.jdmakes.yolker.data.db.PackEntity
+import com.jdmakes.yolker.data.enrichStickerUris
 import com.jdmakes.yolker.share.ExportOutcome
 import com.jdmakes.yolker.share.ShareHelper
 import com.jdmakes.yolker.share.ShareOutcome
@@ -24,7 +27,7 @@ import kotlinx.coroutines.launch
 data class PackDetailUiState(
     val isLoading: Boolean = true,
     val pack: PackEntity? = null,
-    val stickers: List<MediaItemEntity> = emptyList(),
+    val stickers: List<StickerItem> = emptyList(),
     val renameError: String? = null,
     val snackbarMessage: String? = null,
     val deleted: Boolean = false,
@@ -33,6 +36,7 @@ data class PackDetailUiState(
 class PackDetailViewModel(
     private val packId: Long,
     private val repository: StickerRepository,
+    liveStickerSource: LiveStickerSource,
     private val shareHelper: ShareHelper,
 ) : ViewModel() {
     private val renameError = MutableStateFlow<String?>(null)
@@ -44,15 +48,31 @@ class PackDetailViewModel(
 
     val uiState: StateFlow<PackDetailUiState> = combine(
         repository.observePack(packId),
-        repository.observePackStickers(packId),
+        repository.observePackMediaUris(packId),
+        repository.observeFavoriteUris(),
+        liveStickerSource.state,
         renameError,
         snackbarMessage,
         deleted,
-    ) { pack, stickers, err, snack, isDeleted ->
+    ) { args ->
+        val pack = args[0] as PackEntity?
+        @Suppress("UNCHECKED_CAST")
+        val packUris = args[1] as List<String>
+        @Suppress("UNCHECKED_CAST")
+        val favoriteUris = args[2] as Set<String>
+        val liveSnapshot = args[3] as LiveStickersSnapshot
+        val err = args[4] as String?
+        val snack = args[5] as String?
+        val isDeleted = args[6] as Boolean
+
         PackDetailUiState(
             isLoading = false,
             pack = pack,
-            stickers = stickers,
+            stickers = enrichStickerUris(
+                uris = packUris,
+                favoriteUris = favoriteUris,
+                scannedByUri = liveSnapshot.stickersByUri,
+            ),
             renameError = err,
             snackbarMessage = snack,
             deleted = isDeleted,
@@ -111,7 +131,7 @@ class PackDetailViewModel(
         }
     }
 
-    fun toggleFavorite(item: MediaItemEntity) {
+    fun toggleFavorite(item: StickerItem) {
         viewModelScope.launch {
             repository.setFavorite(item.uri, !item.isFavorite)
         }
@@ -123,11 +143,11 @@ class PackDetailViewModel(
         shareStickers(stickers, chooserTitle = "Share $packName")
     }
 
-    fun shareSingle(sticker: MediaItemEntity) {
+    fun shareSingle(sticker: StickerItem) {
         shareStickers(listOf(sticker), chooserTitle = "Share sticker")
     }
 
-    private fun shareStickers(stickers: List<MediaItemEntity>, chooserTitle: String) {
+    private fun shareStickers(stickers: List<StickerItem>, chooserTitle: String) {
         viewModelScope.launch {
             when (val outcome = shareHelper.prepareShareIntent(stickers, chooserTitle = chooserTitle)) {
                 is ShareOutcome.Ready -> shareIntentsChannel.send(outcome.chooserIntent)
@@ -157,11 +177,12 @@ class PackDetailViewModel(
         fun factory(
             packId: Long,
             repository: StickerRepository,
+            liveStickerSource: LiveStickerSource,
             shareHelper: ShareHelper,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return PackDetailViewModel(packId, repository, shareHelper) as T
+                return PackDetailViewModel(packId, repository, liveStickerSource, shareHelper) as T
             }
         }
     }

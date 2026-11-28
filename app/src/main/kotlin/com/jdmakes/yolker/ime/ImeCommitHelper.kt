@@ -10,7 +10,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.StickerItem
 import com.jdmakes.yolker.share.ShareHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,7 +40,7 @@ object ImeCommitHelper {
         context: Context,
         editorInfo: EditorInfo?,
         inputConnection: InputConnection?,
-        sticker: MediaItemEntity,
+        sticker: StickerItem,
     ): ImeCommitResult {
         if (editorInfo == null || inputConnection == null) {
             return ImeCommitResult.UnsupportedByApp
@@ -85,7 +85,7 @@ object ImeCommitHelper {
 
     private suspend fun stageStickerFile(
         context: Context,
-        sticker: MediaItemEntity,
+        sticker: StickerItem,
     ): File? = withContext(Dispatchers.IO) {
         val dir = File(context.applicationContext.cacheDir, IME_CACHE_DIR).apply { mkdirs() }
         val cutoff = System.currentTimeMillis() - CACHE_TTL_MS

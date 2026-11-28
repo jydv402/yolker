@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.StickerItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -27,7 +27,7 @@ class ShareHelper(private val context: Context) {
     private val authority = "${appContext.packageName}.fileprovider"
 
     suspend fun prepareShareIntent(
-        stickers: List<MediaItemEntity>,
+        stickers: List<StickerItem>,
         chooserTitle: String = "Share sticker",
         newTask: Boolean = false,
     ): ShareOutcome = withContext(Dispatchers.IO) {

@@ -44,79 +44,50 @@ class StickerRepositoryTest {
     }
 
     @Test
-    fun sync_preservesFavoritesRecentsAndPackMemberships() = runTest {
-        val initial = listOf(
-            ScannedSticker("uri://a", "a.webp", 100L, 1_000L),
-            ScannedSticker("uri://b", "b.webp", 200L, 2_000L),
-        )
-        repository.syncScannedStickers(initial, nowMs = 10L)
-        repository.setFavorite("uri://a", true)
-        repository.markStickerUsed("uri://a", usedAtMs = 500L)
-        val created = repository.createPack("Reactions", listOf("uri://a", "uri://b"), nowMs = 20L)
-        assertTrue(created is PackWriteResult.Created)
-        val packId = (created as PackWriteResult.Created).packId
+    fun favoritesAndRecents_storeMinimalistUrisInOrder() = runTest {
+        repository.setFavorite("uri://a", true, nowMs = 100L)
+        repository.setFavorite("uri://b", true, nowMs = 200L)
+        repository.setFavorite("uri://a", false, nowMs = 300L)
 
-        // Re-scan with updated size on uri://a and uri://c added: favorites/recents/pack must survive.
-        val rescan = repository.syncScannedStickers(
-            listOf(
-                ScannedSticker("uri://a", "a.webp", 150L, 1_500L),
-                ScannedSticker("uri://b", "b.webp", 200L, 2_000L),
-                ScannedSticker("uri://c", "c.webp", 300L, 3_000L),
-            ),
-            nowMs = 30L,
-        )
+        assertEquals(listOf("uri://b"), repository.observeFavoriteStickers().first().map { it.uri })
 
-        assertEquals(1, rescan.insertedCount)
-        assertEquals(1, rescan.updatedCount)
-        assertEquals(0, rescan.deletedCount)
+        repository.markStickerUsed("uri://x", usedAtMs = 100L)
+        repository.markStickerUsed("uri://y", usedAtMs = 200L)
+        repository.markStickerUsed("uri://x", usedAtMs = 500L)
 
-        val favs = repository.observeFavoriteStickers().first()
-        assertEquals(listOf("uri://a"), favs.map { it.uri })
-        assertEquals(150L, favs.first().sizeBytes)
-
-        val recents = repository.observeRecentStickers().first()
-        assertEquals(listOf("uri://a"), recents.map { it.uri })
-
-        val packItems = repository.observePackStickers(packId).first()
-        assertEquals(listOf("uri://a", "uri://b"), packItems.map { it.uri })
+        assertEquals(listOf("uri://x", "uri://y"), repository.observeRecentUris().first())
     }
 
     @Test
-    fun sync_prunesLargeMissingBatchAndCascadesFromPacks() = runTest {
-        val items = (1..1200).map { i ->
-            ScannedSticker("uri://$i", "$i.webp", 100L, i.toLong())
+    fun pruneMissingUris_deletesLargeMissingBatchesAcrossAllTables() = runTest {
+        for (i in 1..1150) {
+            repository.setFavorite("uri://$i", true, nowMs = i.toLong())
+            repository.markStickerUsed("uri://$i", usedAtMs = i.toLong())
         }
-        repository.syncScannedStickers(items, nowMs = 10L)
-        val packId = (repository.createPack("Large", listOf("uri://1", "uri://1200"), nowMs = 20L) as PackWriteResult.Created).packId
+        val packId = (
+            repository.createPack(
+                "Large",
+                listOf("uri://1", "uri://500", "uri://1150"),
+                nowMs = 20L,
+            ) as PackWriteResult.Created
+        ).packId
 
-        // Keep only uri://1; 1199 missing URIs exceed SQLite's 999 bind limit and must be chunked.
-        val rescan = repository.syncScannedStickers(
-            listOf(ScannedSticker("uri://1", "1.webp", 100L, 1L)),
-            nowMs = 30L,
-        )
-        assertEquals(1199, rescan.deletedCount)
+        val prune = repository.pruneMissingUris(validUris = setOf("uri://1", "uri://2"))
+        assertEquals(1148, prune.favoritesRemoved)
+        assertEquals(1148, prune.recentsRemoved)
+        assertEquals(2, prune.packItemsRemoved)
 
-        val packItems = repository.observePackStickers(packId).first()
-        assertEquals(listOf("uri://1"), packItems.map { it.uri })
+        assertEquals(setOf("uri://1", "uri://2"), repository.observeFavoriteUris().first())
+        assertEquals(listOf("uri://1"), repository.observePackMediaUris(packId).first())
     }
 
     @Test
-    fun packCrud_validatesNamesSkipsDuplicatesAndReorders() = runTest {
-        repository.syncScannedStickers(
-            listOf(
-                ScannedSticker("uri://1", "1.webp", 10L, 1L),
-                ScannedSticker("uri://2", "2.webp", 10L, 2L),
-                ScannedSticker("uri://3", "3.webp", 10L, 3L),
-            ),
-            nowMs = 10L,
-        )
-
+    fun packCrud_validatesNamesSkipsDuplicatesAndReordersWithoutMediaCache() = runTest {
         assertEquals(PackWriteResult.BlankName, repository.createPack("   "))
         val first = repository.createPack("  Cats ", listOf("uri://1", "uri://1"))
         assertTrue(first is PackWriteResult.Created)
         val packId = (first as PackWriteResult.Created).packId
 
-        // Case-insensitive duplicate blocked.
         assertEquals(PackWriteResult.DuplicateName, repository.createPack("cats"))
 
         val addResult = repository.addStickersToPack(packId, listOf("uri://1", "uri://2", "uri://3"))
@@ -126,13 +97,13 @@ class StickerRepositoryTest {
         repository.reorderPackStickers(packId, listOf("uri://3", "uri://1", "uri://2"))
         assertEquals(
             listOf("uri://3", "uri://1", "uri://2"),
-            repository.observePackStickers(packId).first().map { it.uri },
+            repository.observePackMediaUris(packId).first(),
         )
 
         repository.removeStickerFromPack(packId, "uri://1")
         assertEquals(
             listOf("uri://3", "uri://2"),
-            repository.observePackStickers(packId).first().map { it.uri },
+            repository.observePackMediaUris(packId).first(),
         )
 
         val summaries = repository.observePackSummaries().first()

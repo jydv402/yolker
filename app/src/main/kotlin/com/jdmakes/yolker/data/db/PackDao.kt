@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 interface PackDao {
     @Query(
         """
-        SELECT p.id, p.name, p.createdAtMs, p.updatedAtMs,
+        SELECT p.id, p.name, p.updatedAtMs,
                COUNT(pm.mediaUri) AS stickerCount,
                (SELECT pm2.mediaUri FROM pack_media pm2
                 WHERE pm2.packId = p.id
@@ -24,21 +24,17 @@ interface PackDao {
     )
     fun observePackSummaries(): Flow<List<PackSummary>>
 
-    @Query("SELECT COUNT(*) FROM packs")
-    fun observePackCount(): Flow<Int>
-
     @Query("SELECT * FROM packs WHERE id = :packId")
     fun observePack(packId: Long): Flow<PackEntity?>
 
-    @Query(
-        """
-        SELECT m.* FROM media_items m
-        INNER JOIN pack_media pm ON m.uri = pm.mediaUri
-        WHERE pm.packId = :packId
-        ORDER BY pm.sortOrder ASC
-        """,
-    )
-    fun observePackMedia(packId: Long): Flow<List<MediaItemEntity>>
+    @Query("SELECT mediaUri FROM pack_media WHERE packId = :packId ORDER BY sortOrder ASC")
+    fun observePackMediaUris(packId: Long): Flow<List<String>>
+
+    @Query("SELECT DISTINCT mediaUri FROM pack_media")
+    suspend fun getAllReferencedUris(): List<String>
+
+    @Query("DELETE FROM pack_media WHERE mediaUri IN (:uris)")
+    suspend fun deleteByMediaUris(uris: List<String>): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPack(pack: PackEntity): Long

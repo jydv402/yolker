@@ -6,24 +6,28 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.jdmakes.yolker.data.FolderAccessState
+import com.jdmakes.yolker.data.LiveStickerSource
+import com.jdmakes.yolker.data.LiveStickersSnapshot
 import com.jdmakes.yolker.data.PackWriteResult
 import com.jdmakes.yolker.data.PickFolderResult
 import com.jdmakes.yolker.data.SafScanner
-import com.jdmakes.yolker.data.ScanOutcome
+import com.jdmakes.yolker.data.StickerItem
 import com.jdmakes.yolker.data.StickerRepository
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.db.FavoriteStickerEntity
 import com.jdmakes.yolker.data.db.PackSummary
+import com.jdmakes.yolker.data.enrichStickerUris
+import com.jdmakes.yolker.data.toStickerItem
 import com.jdmakes.yolker.share.ExportOutcome
 import com.jdmakes.yolker.share.ShareHelper
 import com.jdmakes.yolker.share.ShareOutcome
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -42,7 +46,7 @@ sealed interface StickersContentState {
     data object NoFavorites : StickersContentState
     data object EmptyPackFilter : StickersContentState
     data class Error(val message: String) : StickersContentState
-    data class Ready(val stickers: List<MediaItemEntity>) : StickersContentState
+    data class Ready(val stickers: List<StickerItem>) : StickersContentState
 }
 
 data class StickersUiState(
@@ -59,11 +63,7 @@ data class StickersUiState(
     val isSelecting: Boolean get() = selectedUris.isNotEmpty()
 }
 
-private data class ScanStatus(
-    val access: FolderAccessState = FolderAccessState.NotPicked,
-    val checkedOnce: Boolean = false,
-    val isScanning: Boolean = false,
-    val errorMessage: String? = null,
+private data class StickersUiMessages(
     val snackbarMessage: String? = null,
     val packDialogError: String? = null,
 )
@@ -71,42 +71,46 @@ private data class ScanStatus(
 @OptIn(ExperimentalCoroutinesApi::class)
 class StickersViewModel(
     private val repository: StickerRepository,
+    private val liveStickerSource: LiveStickerSource,
     private val safScanner: SafScanner,
     private val shareHelper: ShareHelper,
 ) : ViewModel() {
     private val chipFilter = MutableStateFlow<StickerChipFilter>(StickerChipFilter.All)
     private val selectedUris = MutableStateFlow<Set<String>>(emptySet())
-    private val scanStatus = MutableStateFlow(ScanStatus())
+    private val uiMessages = MutableStateFlow(StickersUiMessages())
     private val shareIntentsChannel = Channel<Intent>(Channel.BUFFERED)
-    private var scanJob: Job? = null
 
     val shareIntents = shareIntentsChannel.receiveAsFlow()
 
-    private val filteredStickersFlow = chipFilter.flatMapLatest { filter ->
+    private val selectedPackUrisFlow = chipFilter.flatMapLatest { filter ->
         when (filter) {
-            StickerChipFilter.All -> repository.observeAllStickers()
-            StickerChipFilter.Favorites -> repository.observeFavoriteStickers()
-            is StickerChipFilter.Pack -> repository.observePackStickers(filter.packId)
+            is StickerChipFilter.Pack -> repository.observePackMediaUris(filter.packId)
+            StickerChipFilter.All,
+            StickerChipFilter.Favorites,
+            -> flowOf(emptyList())
         }
     }
 
     val uiState: StateFlow<StickersUiState> = combine(
-        repository.observeStickerCount(),
-        filteredStickersFlow,
+        liveStickerSource.state,
+        repository.observeFavoriteStickers(),
+        selectedPackUrisFlow,
         repository.observePackSummaries(),
         chipFilter,
         selectedUris,
-        scanStatus,
+        uiMessages,
     ) { args ->
-        val totalCount = args[0] as Int
+        val snapshot = args[0] as LiveStickersSnapshot
         @Suppress("UNCHECKED_CAST")
-        val filteredStickers = args[1] as List<MediaItemEntity>
+        val favorites = args[1] as List<FavoriteStickerEntity>
         @Suppress("UNCHECKED_CAST")
-        val packs = args[2] as List<PackSummary>
-        val rawFilter = args[3] as StickerChipFilter
+        val packUris = args[2] as List<String>
         @Suppress("UNCHECKED_CAST")
-        val selected = args[4] as Set<String>
-        val status = args[5] as ScanStatus
+        val packs = args[3] as List<PackSummary>
+        val rawFilter = args[4] as StickerChipFilter
+        @Suppress("UNCHECKED_CAST")
+        val selected = args[5] as Set<String>
+        val messages = args[6] as StickersUiMessages
 
         val effectiveFilter = if (rawFilter is StickerChipFilter.Pack && packs.none { it.id == rawFilter.packId }) {
             chipFilter.value = StickerChipFilter.All
@@ -115,24 +119,42 @@ class StickersViewModel(
             rawFilter
         }
 
-        val visibleUris = filteredStickers.asSequence().map { it.uri }.toHashSet()
+        val favoriteUriSet = favorites.mapTo(HashSet(favorites.size)) { it.uri }
+        val visibleStickers = when (effectiveFilter) {
+            StickerChipFilter.All -> snapshot.stickers.map { scanned ->
+                scanned.toStickerItem(isFavorite = scanned.uri in favoriteUriSet)
+            }
+            StickerChipFilter.Favorites -> enrichStickerUris(
+                uris = favorites.map { it.uri },
+                favoriteUris = favoriteUriSet,
+                scannedByUri = snapshot.stickersByUri,
+            )
+            is StickerChipFilter.Pack -> enrichStickerUris(
+                uris = packUris,
+                favoriteUris = favoriteUriSet,
+                scannedByUri = snapshot.stickersByUri,
+            )
+        }
+
+        val visibleUris = visibleStickers.asSequence().map { it.uri }.toHashSet()
         val prunedSelection = if (selected.isEmpty()) selected else selected.filterTo(HashSet()) { it in visibleUris }
         val contentState = resolveContentState(
-            totalCount = totalCount,
-            visibleStickers = filteredStickers,
+            totalCount = snapshot.stickers.size,
+            visibleStickers = visibleStickers,
             filter = effectiveFilter,
-            status = status,
+            snapshot = snapshot,
         )
+
         StickersUiState(
             chipFilter = effectiveFilter,
-            isScanning = status.isScanning,
-            totalCount = totalCount,
+            isScanning = snapshot.isScanning,
+            totalCount = snapshot.stickers.size,
             selectedUris = prunedSelection,
             packs = packs,
-            packDialogError = status.packDialogError,
-            folderAccess = status.access,
+            packDialogError = messages.packDialogError,
+            folderAccess = snapshot.access,
             content = contentState,
-            snackbarMessage = status.snackbarMessage,
+            snackbarMessage = messages.snackbarMessage,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -160,48 +182,22 @@ class StickersViewModel(
     }
 
     fun checkAccessAndScanIfReady() {
-        if (scanJob?.isActive == true) return
-        scanJob = viewModelScope.launch {
-            val access = safScanner.checkAccess()
-            if (access is FolderAccessState.Ready) {
-                scanStatus.value = scanStatus.value.copy(
-                    access = access,
-                    checkedOnce = true,
-                    isScanning = true,
-                    errorMessage = null,
-                )
-                runScan(access.treeUri)
-            } else {
-                scanStatus.value = scanStatus.value.copy(
-                    access = access,
-                    checkedOnce = true,
-                    isScanning = false,
-                )
-            }
-        }
+        liveStickerSource.refresh()
     }
 
     fun onFolderPicked(uri: Uri?) {
         if (uri == null) return
         viewModelScope.launch {
-            when (val pickResult = safScanner.inspectAndPersistPickedTree(uri)) {
-                is PickFolderResult.Accepted -> {
-                    scanStatus.value = scanStatus.value.copy(
-                        access = FolderAccessState.Ready(pickResult.treeUri),
-                        checkedOnce = true,
-                        isScanning = true,
-                        errorMessage = null,
-                    )
-                    runScan(pickResult.treeUri)
-                }
+            when (val pickResult = liveStickerSource.inspectAndScanPickedFolder(uri)) {
+                is PickFolderResult.Accepted -> Unit
                 is PickFolderResult.WrongFolder -> {
-                    val chosen = pickResult.selectedName ?: "that folder"
-                    scanStatus.value = scanStatus.value.copy(
+                    val chosen = pickResult.selectedName ?: "selected folder"
+                    uiMessages.value = uiMessages.value.copy(
                         snackbarMessage = "Selected \"$chosen\". Please select the \"${SafScanner.REQUIRED_FOLDER_NAME}\" folder.",
                     )
                 }
                 is PickFolderResult.Failed -> {
-                    scanStatus.value = scanStatus.value.copy(
+                    uiMessages.value = uiMessages.value.copy(
                         snackbarMessage = pickResult.message,
                     )
                 }
@@ -209,7 +205,7 @@ class StickersViewModel(
         }
     }
 
-    fun toggleFavorite(item: MediaItemEntity) {
+    fun toggleFavorite(item: StickerItem) {
         viewModelScope.launch {
             repository.setFavorite(item.uri, !item.isFavorite)
         }
@@ -225,7 +221,7 @@ class StickersViewModel(
         selectedUris.value = emptySet()
     }
 
-    fun shareStickers(stickers: List<MediaItemEntity>, clearSelectionAfter: Boolean) {
+    fun shareStickers(stickers: List<StickerItem>, clearSelectionAfter: Boolean) {
         viewModelScope.launch {
             when (val outcome = shareHelper.prepareShareIntent(stickers)) {
                 is ShareOutcome.Ready -> {
@@ -233,7 +229,7 @@ class StickersViewModel(
                     shareIntentsChannel.send(outcome.chooserIntent)
                 }
                 is ShareOutcome.Error -> {
-                    scanStatus.value = scanStatus.value.copy(snackbarMessage = outcome.message)
+                    uiMessages.value = uiMessages.value.copy(snackbarMessage = outcome.message)
                 }
             }
         }
@@ -252,12 +248,12 @@ class StickersViewModel(
                 ExportOutcome.Saved -> "Sticker saved."
                 is ExportOutcome.Error -> outcome.message
             }
-            scanStatus.value = scanStatus.value.copy(snackbarMessage = msg)
+            uiMessages.value = uiMessages.value.copy(snackbarMessage = msg)
         }
     }
 
     fun showMessage(message: String) {
-        scanStatus.value = scanStatus.value.copy(snackbarMessage = message)
+        uiMessages.value = uiMessages.value.copy(snackbarMessage = message)
     }
 
     fun addStickersToPack(
@@ -275,7 +271,7 @@ class StickersViewModel(
                 else -> "Added ${result.addedCount} to \"${pack.name}\" (${result.alreadyPresentCount} already there)."
             }
             if (clearSelectionAfter) selectedUris.value = emptySet()
-            scanStatus.value = scanStatus.value.copy(snackbarMessage = msg)
+            uiMessages.value = uiMessages.value.copy(snackbarMessage = msg)
             onDone()
         }
     }
@@ -290,17 +286,17 @@ class StickersViewModel(
             when (val res = repository.createPack(name, uris)) {
                 is PackWriteResult.Created -> {
                     if (clearSelectionAfter) selectedUris.value = emptySet()
-                    scanStatus.value = scanStatus.value.copy(
+                    uiMessages.value = uiMessages.value.copy(
                         packDialogError = null,
                         snackbarMessage = "Created pack \"${name.trim()}\".",
                     )
                     onCreated(res.packId)
                 }
                 PackWriteResult.BlankName -> {
-                    scanStatus.value = scanStatus.value.copy(packDialogError = "Pack name cannot be empty.")
+                    uiMessages.value = uiMessages.value.copy(packDialogError = "Pack name cannot be empty.")
                 }
                 PackWriteResult.DuplicateName -> {
-                    scanStatus.value = scanStatus.value.copy(packDialogError = "A pack with that name already exists.")
+                    uiMessages.value = uiMessages.value.copy(packDialogError = "A pack with that name already exists.")
                 }
                 PackWriteResult.Renamed -> Unit
             }
@@ -308,52 +304,25 @@ class StickersViewModel(
     }
 
     fun clearPackDialogError() {
-        scanStatus.value = scanStatus.value.copy(packDialogError = null)
+        uiMessages.value = uiMessages.value.copy(packDialogError = null)
     }
 
     fun clearSnackbar() {
-        scanStatus.value = scanStatus.value.copy(snackbarMessage = null)
-    }
-
-    private suspend fun runScan(treeUri: Uri) {
-        when (val outcome = safScanner.scanStickers(treeUri)) {
-            is ScanOutcome.Success -> {
-                repository.syncScannedStickers(outcome.items)
-                scanStatus.value = scanStatus.value.copy(
-                    access = FolderAccessState.Ready(treeUri),
-                    isScanning = false,
-                    errorMessage = null,
-                )
-            }
-            ScanOutcome.PermissionLost -> {
-                scanStatus.value = scanStatus.value.copy(
-                    access = FolderAccessState.PermissionRevoked,
-                    isScanning = false,
-                    errorMessage = null,
-                )
-            }
-            is ScanOutcome.Error -> {
-                scanStatus.value = scanStatus.value.copy(
-                    isScanning = false,
-                    errorMessage = outcome.message,
-                    snackbarMessage = outcome.message,
-                )
-            }
-        }
+        uiMessages.value = uiMessages.value.copy(snackbarMessage = null)
     }
 
     private fun resolveContentState(
         totalCount: Int,
-        visibleStickers: List<MediaItemEntity>,
+        visibleStickers: List<StickerItem>,
         filter: StickerChipFilter,
-        status: ScanStatus,
+        snapshot: LiveStickersSnapshot,
     ): StickersContentState {
-        val accessBroken = status.checkedOnce && status.access !is FolderAccessState.Ready
-        if (!status.checkedOnce && totalCount == 0) {
+        if (!snapshot.checkedOnce && totalCount == 0) {
             return StickersContentState.Loading
         }
+        val accessBroken = snapshot.checkedOnce && snapshot.access !is FolderAccessState.Ready
         if (accessBroken && totalCount == 0) {
-            return when (status.access) {
+            return when (snapshot.access) {
                 FolderAccessState.NotPicked,
                 FolderAccessState.PermissionRevoked,
                 -> StickersContentState.PermissionRequired
@@ -363,10 +332,10 @@ class StickersViewModel(
         }
         if (totalCount == 0) {
             return when {
-                status.isScanning -> StickersContentState.Loading
-                status.errorMessage != null -> StickersContentState.Error(status.errorMessage)
-                status.access is FolderAccessState.Ready -> StickersContentState.EmptyFolder
-                status.access == FolderAccessState.FolderUnavailable -> StickersContentState.FolderUnavailable
+                snapshot.isScanning -> StickersContentState.Loading
+                snapshot.errorMessage != null -> StickersContentState.Error(snapshot.errorMessage)
+                snapshot.access is FolderAccessState.Ready -> StickersContentState.EmptyFolder
+                snapshot.access == FolderAccessState.FolderUnavailable -> StickersContentState.FolderUnavailable
                 else -> StickersContentState.PermissionRequired
             }
         }
@@ -383,12 +352,13 @@ class StickersViewModel(
     companion object {
         fun factory(
             repository: StickerRepository,
+            liveStickerSource: LiveStickerSource,
             safScanner: SafScanner,
             shareHelper: ShareHelper,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return StickersViewModel(repository, safScanner, shareHelper) as T
+                return StickersViewModel(repository, liveStickerSource, safScanner, shareHelper) as T
             }
         }
     }

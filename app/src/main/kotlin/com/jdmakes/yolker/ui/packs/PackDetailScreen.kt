@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.StickerItem
 import com.jdmakes.yolker.ui.common.EmptyOrErrorState
 import com.jdmakes.yolker.ui.common.ExpressiveLoadingState
 import com.jdmakes.yolker.ui.stickers.StickerPreviewSheet
@@ -74,9 +74,9 @@ fun PackDetailScreen(
     onDeletePack: () -> Unit,
     onRemoveSticker: (String) -> Unit,
     onMoveSticker: (String, Int) -> Unit,
-    onToggleFavorite: (MediaItemEntity) -> Unit,
+    onToggleFavorite: (StickerItem) -> Unit,
     onSharePack: () -> Unit,
-    onShareSingle: (MediaItemEntity) -> Unit,
+    onShareSingle: (StickerItem) -> Unit,
     onExportSticker: (sourceUri: String, destUri: Uri) -> Unit,
     onSnackbarShown: () -> Unit,
     modifier: Modifier = Modifier,

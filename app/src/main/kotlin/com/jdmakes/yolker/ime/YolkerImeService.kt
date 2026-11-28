@@ -21,7 +21,9 @@ import androidx.core.view.WindowCompat
 import com.jdmakes.yolker.MainActivity
 import com.jdmakes.yolker.YolkerApplication
 import com.jdmakes.yolker.data.PrefsStore
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.StickerItem
+import com.jdmakes.yolker.data.enrichStickerUris
+import com.jdmakes.yolker.data.toStickerItem
 import com.jdmakes.yolker.share.ShareOutcome
 import com.jdmakes.yolker.ui.theme.ThemeMode
 import com.jdmakes.yolker.ui.theme.YolkerTheme
@@ -32,6 +34,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
@@ -41,7 +44,7 @@ class YolkerImeService : InputMethodService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val activeFilter = MutableStateFlow<ImeFilter>(ImeFilter.All)
-    private var previewSticker by mutableStateOf<MediaItemEntity?>(null)
+    private var previewSticker by mutableStateOf<StickerItem?>(null)
     private var isCommitting by mutableStateOf(false)
     private var errorBanner by mutableStateOf<String?>(null)
     private var themeMode by mutableStateOf(ThemeMode.System)
@@ -56,17 +59,46 @@ class YolkerImeService : InputMethodService() {
     override fun onCreateInputView(): View {
         val container = (application as YolkerApplication).container
         val repository = container.stickerRepository
+        val liveStickerSource = container.liveStickerSource
         val shareHelper = container.shareHelper
         keyboardHeightDp = container.prefsStore.loadKeyboardHeightDp()
+        liveStickerSource.refresh()
 
         imeLifecycleOwner.attachToDecorView(window?.window?.decorView)
         imeLifecycleOwner.onResume()
 
         val stickersFlow = activeFilter.flatMapLatest { filter ->
             when (filter) {
-                ImeFilter.Recent -> repository.observeRecentStickers()
-                ImeFilter.All -> repository.observeAllStickers()
-                is ImeFilter.Pack -> repository.observePackStickers(filter.packId)
+                ImeFilter.Recent -> combine(
+                    repository.observeRecentUris(),
+                    repository.observeFavoriteUris(),
+                    liveStickerSource.state,
+                ) { uris, favs, live ->
+                    enrichStickerUris(uris, favs, live.stickersByUri)
+                }
+
+                ImeFilter.Favorites -> combine(
+                    repository.observeFavoriteStickers(),
+                    liveStickerSource.state,
+                ) { favorites, live ->
+                    val uris = favorites.map { it.uri }
+                    enrichStickerUris(uris, uris.toHashSet(), live.stickersByUri)
+                }
+
+                ImeFilter.All -> combine(
+                    liveStickerSource.state,
+                    repository.observeFavoriteUris(),
+                ) { live, favs ->
+                    live.stickers.map { it.toStickerItem(isFavorite = it.uri in favs) }
+                }
+
+                is ImeFilter.Pack -> combine(
+                    repository.observePackMediaUris(filter.packId),
+                    repository.observeFavoriteUris(),
+                    liveStickerSource.state,
+                ) { uris, favs, live ->
+                    enrichStickerUris(uris, favs, live.stickersByUri)
+                }
             }
         }
 
@@ -76,7 +108,7 @@ class YolkerImeService : InputMethodService() {
                 val filter by activeFilter.collectAsState()
                 val packs by repository.observePackSummaries().collectAsState(initial = emptyList())
                 val stickers by stickersFlow.collectAsState(initial = emptyList())
-                val totalCount by repository.observeStickerCount().collectAsState(initial = 0)
+                val liveSnapshot by liveStickerSource.state.collectAsState()
 
                 YolkerTheme(
                     themeMode = themeMode,
@@ -98,7 +130,8 @@ class YolkerImeService : InputMethodService() {
                         activeFilter = filter,
                         packs = packs,
                         stickers = stickers,
-                        totalIndexedCount = totalCount,
+                        folderAccess = liveSnapshot.access,
+                        isScanning = liveSnapshot.isScanning,
                         previewSticker = previewSticker,
                         isCommitting = isCommitting,
                         errorBanner = errorBanner,
@@ -134,6 +167,7 @@ class YolkerImeService : InputMethodService() {
                             }
                             startActivity(launch)
                         },
+                        onRefresh = { liveStickerSource.refresh(force = true) },
                         onSwitchKeyboard = { switchKeyboard() },
                         keyboardHeight = keyboardHeightDp.dp,
                     )
@@ -144,14 +178,21 @@ class YolkerImeService : InputMethodService() {
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
-        val prefs = (application as YolkerApplication).container.prefsStore
+        val container = (application as YolkerApplication).container
+        val prefs = container.prefsStore
         themeMode = prefs.loadThemeMode()
         dynamicColor = prefs.loadDynamicColor()
         keyboardHeightDp = prefs.loadKeyboardHeightDp()
+        container.liveStickerSource.refresh()
         previewSticker = null
         errorBanner = null
         isCommitting = false
         imeLifecycleOwner.onResume()
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        (application as YolkerApplication).container.liveStickerSource.refresh()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -161,7 +202,7 @@ class YolkerImeService : InputMethodService() {
         super.onFinishInputView(finishingInput)
     }
 
-    private fun commitSticker(sticker: MediaItemEntity) {
+    private fun commitSticker(sticker: StickerItem) {
         if (isCommitting) return
         val repository = (application as YolkerApplication).container.stickerRepository
         isCommitting = true

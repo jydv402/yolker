@@ -2,25 +2,20 @@ package com.jdmakes.yolker.data
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.db.FavoriteStickerEntity
 import com.jdmakes.yolker.data.db.PackEntity
 import com.jdmakes.yolker.data.db.PackMediaEntity
 import com.jdmakes.yolker.data.db.PackSummary
+import com.jdmakes.yolker.data.db.RecentStickerEntity
 import com.jdmakes.yolker.data.db.YolkerDatabase
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 data class ScannedSticker(
     val uri: String,
     val displayName: String,
     val sizeBytes: Long,
     val lastModifiedMs: Long,
-)
-
-data class SyncResult(
-    val insertedCount: Int,
-    val updatedCount: Int,
-    val deletedCount: Int,
-    val totalCount: Int,
 )
 
 sealed interface PackWriteResult {
@@ -35,88 +30,76 @@ data class AddToPackResult(
     val alreadyPresentCount: Int,
 )
 
+data class PruneResult(
+    val favoritesRemoved: Int,
+    val recentsRemoved: Int,
+    val packItemsRemoved: Int,
+)
+
 class StickerRepository(
     private val database: YolkerDatabase,
 ) {
-    private val mediaDao = database.mediaDao()
+    private val favoriteDao = database.favoriteDao()
+    private val recentDao = database.recentDao()
     private val packDao = database.packDao()
 
-    fun observeAllStickers(): Flow<List<MediaItemEntity>> = mediaDao.observeAll()
-    fun observeFavoriteStickers(): Flow<List<MediaItemEntity>> = mediaDao.observeFavorites()
-    fun observeRecentStickers(limit: Int = 60): Flow<List<MediaItemEntity>> = mediaDao.observeRecent(limit)
-    fun observeStickerCount(): Flow<Int> = mediaDao.observeCount()
+    fun observeFavoriteStickers(): Flow<List<FavoriteStickerEntity>> = favoriteDao.observeAll()
+
+    fun observeFavoriteUris(): Flow<Set<String>> =
+        favoriteDao.observeAll().map { items -> items.mapTo(HashSet(items.size)) { it.uri } }
+
+    fun observeRecentUris(limit: Int = 60): Flow<List<String>> = recentDao.observeRecentUris(limit)
 
     fun observePackSummaries(): Flow<List<PackSummary>> = packDao.observePackSummaries()
-    fun observePackCount(): Flow<Int> = packDao.observePackCount()
+
     fun observePack(packId: Long): Flow<PackEntity?> = packDao.observePack(packId)
-    fun observePackStickers(packId: Long): Flow<List<MediaItemEntity>> = packDao.observePackMedia(packId)
 
-    suspend fun setFavorite(uri: String, isFavorite: Boolean) {
-        mediaDao.setFavorite(uri, isFavorite)
-    }
+    fun observePackMediaUris(packId: Long): Flow<List<String>> = packDao.observePackMediaUris(packId)
 
-    suspend fun markStickerUsed(uri: String, usedAtMs: Long = System.currentTimeMillis()) {
-        mediaDao.markUsed(uri, usedAtMs)
-    }
-
-    suspend fun syncScannedStickers(
-        scanned: List<ScannedSticker>,
+    suspend fun setFavorite(
+        uri: String,
+        isFavorite: Boolean,
         nowMs: Long = System.currentTimeMillis(),
-    ): SyncResult {
-        val uniqueScanned = scanned.distinctBy { it.uri }
-        return database.withTransaction {
-            val existingByUri = mediaDao.getSyncSnapshots().associateBy { it.uri }
-            val scannedUris = HashSet<String>(uniqueScanned.size)
-            val toInsert = ArrayList<MediaItemEntity>()
-            var updatedCount = 0
-
-            for (item in uniqueScanned) {
-                scannedUris.add(item.uri)
-                val existing = existingByUri[item.uri]
-                if (existing == null) {
-                    toInsert.add(
-                        MediaItemEntity(
-                            uri = item.uri,
-                            displayName = item.displayName,
-                            sizeBytes = item.sizeBytes,
-                            lastModifiedMs = item.lastModifiedMs,
-                            isFavorite = false,
-                            lastUsedAtMs = null,
-                            indexedAtMs = nowMs,
-                        ),
-                    )
-                } else if (
-                    existing.displayName != item.displayName ||
-                    existing.sizeBytes != item.sizeBytes ||
-                    existing.lastModifiedMs != item.lastModifiedMs
-                ) {
-                    mediaDao.updateMetadata(
-                        uri = item.uri,
-                        displayName = item.displayName,
-                        sizeBytes = item.sizeBytes,
-                        lastModifiedMs = item.lastModifiedMs,
-                        indexedAtMs = nowMs,
-                    )
-                    updatedCount++
-                }
-            }
-
-            if (toInsert.isNotEmpty()) {
-                mediaDao.insertIgnore(toInsert)
-            }
-
-            val missingUris = existingByUri.keys.filter { it !in scannedUris }
-            for (batch in missingUris.chunked(SQLITE_IN_BATCH_SIZE)) {
-                mediaDao.deleteByUris(batch)
-            }
-
-            SyncResult(
-                insertedCount = toInsert.size,
-                updatedCount = updatedCount,
-                deletedCount = missingUris.size,
-                totalCount = uniqueScanned.size,
-            )
+    ) {
+        if (isFavorite) {
+            favoriteDao.upsert(FavoriteStickerEntity(uri = uri, favoritedAtMs = nowMs))
+        } else {
+            favoriteDao.delete(uri)
         }
+    }
+
+    suspend fun markStickerUsed(
+        uri: String,
+        usedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        recentDao.upsert(RecentStickerEntity(uri = uri, lastUsedAtMs = usedAtMs))
+    }
+
+    suspend fun pruneMissingUris(validUris: Set<String>): PruneResult = database.withTransaction {
+        val missingFavorites = favoriteDao.getAllUris().filter { it !in validUris }
+        val missingRecents = recentDao.getAllUris().filter { it !in validUris }
+        val missingPackUris = packDao.getAllReferencedUris().filter { it !in validUris }
+
+        var favDeleted = 0
+        for (batch in missingFavorites.chunked(SQLITE_IN_BATCH_SIZE)) {
+            favDeleted += favoriteDao.deleteByUris(batch)
+        }
+
+        var recentDeleted = 0
+        for (batch in missingRecents.chunked(SQLITE_IN_BATCH_SIZE)) {
+            recentDeleted += recentDao.deleteByUris(batch)
+        }
+
+        var packItemsDeleted = 0
+        for (batch in missingPackUris.chunked(SQLITE_IN_BATCH_SIZE)) {
+            packItemsDeleted += packDao.deleteByMediaUris(batch)
+        }
+
+        PruneResult(
+            favoritesRemoved = favDeleted,
+            recentsRemoved = recentDeleted,
+            packItemsRemoved = packItemsDeleted,
+        )
     }
 
     suspend fun createPack(
@@ -132,7 +115,6 @@ class StickerRepository(
                 val id = packDao.insertPack(
                     PackEntity(
                         name = trimmed,
-                        createdAtMs = nowMs,
                         updatedAtMs = nowMs,
                     ),
                 )

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.jdmakes.yolker.data.LiveStickerSource
 import com.jdmakes.yolker.data.PrefsStore
 import com.jdmakes.yolker.data.SafScanner
 import com.jdmakes.yolker.data.StickerRepository
@@ -22,14 +23,17 @@ class AppContainer(context: Context) {
             appContext,
             YolkerDatabase::class.java,
             "yolker.db",
-        ).addCallback(
-            object : RoomDatabase.Callback() {
-                override fun onOpen(db: SupportSQLiteDatabase) {
-                    super.onOpen(db)
-                    db.execSQL("PRAGMA foreign_keys=ON;")
-                }
-            },
-        ).build()
+        )
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .addCallback(
+                object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        db.execSQL("PRAGMA foreign_keys=ON;")
+                    }
+                },
+            )
+            .build()
     }
 
     val stickerRepository: StickerRepository by lazy {
@@ -38,6 +42,10 @@ class AppContainer(context: Context) {
 
     val safScanner: SafScanner by lazy {
         SafScanner(appContext, prefsStore)
+    }
+
+    val liveStickerSource: LiveStickerSource by lazy {
+        LiveStickerSource(safScanner, stickerRepository)
     }
 
     val shareHelper: ShareHelper by lazy {

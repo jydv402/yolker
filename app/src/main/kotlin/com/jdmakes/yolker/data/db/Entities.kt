@@ -6,15 +6,16 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "media_items")
-data class MediaItemEntity(
+@Entity(tableName = "favorite_stickers")
+data class FavoriteStickerEntity(
     @PrimaryKey val uri: String,
-    val displayName: String,
-    val sizeBytes: Long,
-    val lastModifiedMs: Long,
-    val isFavorite: Boolean = false,
-    val lastUsedAtMs: Long? = null,
-    val indexedAtMs: Long,
+    val favoritedAtMs: Long,
+)
+
+@Entity(tableName = "recent_stickers")
+data class RecentStickerEntity(
+    @PrimaryKey val uri: String,
+    val lastUsedAtMs: Long,
 )
 
 @Entity(
@@ -26,7 +27,6 @@ data class MediaItemEntity(
 data class PackEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String,
-    val createdAtMs: Long,
     val updatedAtMs: Long,
 )
 
@@ -38,12 +38,6 @@ data class PackEntity(
             entity = PackEntity::class,
             parentColumns = ["id"],
             childColumns = ["packId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-        ForeignKey(
-            entity = MediaItemEntity::class,
-            parentColumns = ["uri"],
-            childColumns = ["mediaUri"],
             onDelete = ForeignKey.CASCADE,
         ),
     ],
@@ -61,7 +55,6 @@ data class PackMediaEntity(
 data class PackSummary(
     val id: Long,
     val name: String,
-    val createdAtMs: Long,
     val updatedAtMs: Long,
     val stickerCount: Int,
     val coverUri: String?,

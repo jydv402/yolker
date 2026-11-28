@@ -35,12 +35,12 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.jdmakes.yolker.data.db.MediaItemEntity
+import com.jdmakes.yolker.data.StickerItem
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StickerPreviewSheet(
-    sticker: MediaItemEntity,
+    sticker: StickerItem,
     onToggleFavorite: () -> Unit,
     onShare: () -> Unit,
     onSaveCopy: () -> Unit,
@@ -78,11 +78,13 @@ fun StickerPreviewSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = Formatter.formatShortFileSize(context, sticker.sizeBytes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (sticker.sizeBytes > 0L) {
+                Text(
+                    text = Formatter.formatShortFileSize(context, sticker.sizeBytes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
 
