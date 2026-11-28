@@ -27,7 +27,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@v7
 
       - name: Validate version metadata
         id: meta
@@ -71,19 +71,19 @@ jobs:
           done
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: "temurin"
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3.2.2
+        uses: android-actions/setup-android@v4
 
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses >/dev/null || true
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --no-daemon
@@ -136,14 +136,14 @@ jobs:
           ls -lh release-assets
 
       - name: Upload R8 mapping artifact
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: r8-mapping-${{ steps.meta.outputs.tag_name }}
           path: app/build/outputs/mapping/release/mapping.txt
           retention-days: 90
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag_name }}
           name: Yolker ${{ steps.meta.outputs.tag_name }}
@@ -151,6 +151,7 @@ jobs:
           generate_release_notes: true
           draft: ${{ inputs.draft || false }}
           prerelease: ${{ steps.meta.outputs.is_prerelease }}
+          fail_on_unmatched_files: true
           files: release-assets/*
 
       - name: Remove temporary keystore
