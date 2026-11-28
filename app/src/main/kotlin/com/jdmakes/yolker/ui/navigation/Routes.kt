@@ -93,3 +93,6 @@ fun resolveBackAction(
     currentRoute != null && currentRoute != activeDestination.rootRoute -> BackAction.PopInDestination
     else -> BackAction.ExitToBackground
 }
+
+fun resolveSavedDestination(rawName: String?): YolkerDestination =
+    YolkerDestination.entries.firstOrNull { it.name == rawName } ?: YolkerDestination.Stickers

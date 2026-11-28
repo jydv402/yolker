@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -88,11 +87,11 @@ fun YolkerApp(
     dynamicColor: Boolean,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
-    onExitApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val appContainer = (context.applicationContext as YolkerApplication).container
+    val initialDestination = remember { appContainer.prefsStore.loadLastDestination() }
     val stickersViewModel: StickersViewModel = viewModel(
         factory = StickersViewModel.factory(
             repository = appContainer.stickerRepository,
@@ -114,7 +113,7 @@ fun YolkerApp(
 
     val activeDestination = YolkerDestination.entries.firstOrNull { dest ->
         currentDestination?.hierarchy?.any { it.route == dest.graphRoute } == true
-    } ?: YolkerDestination.Stickers
+    } ?: initialDestination
 
     val isTopLevelRoute = YolkerDestination.entries.any { it.rootRoute == currentDestination?.route } ||
         currentDestination == null
@@ -140,18 +139,14 @@ fun YolkerApp(
         }
     }
 
-    BackHandler(enabled = true) {
-        when (
-            resolveBackAction(
-                currentRoute = currentDestination?.route,
-                activeDestination = activeDestination,
-                isFabMenuExpanded = showCompactFabMenu && fabMenuExpanded,
-            )
-        ) {
-            BackAction.CollapseFabMenu -> fabMenuExpanded = false
-            BackAction.PopInDestination -> navController.popBackStack()
-            BackAction.ExitToBackground -> onExitApp()
+    LaunchedEffect(currentDestination?.route, activeDestination) {
+        if (currentDestination != null) {
+            appContainer.prefsStore.saveLastDestination(activeDestination)
         }
+    }
+
+    BackHandler(enabled = showCompactFabMenu && fabMenuExpanded) {
+        fabMenuExpanded = false
     }
 
     val onDestinationClick: (YolkerDestination) -> Unit = { dest ->
@@ -165,7 +160,7 @@ fun YolkerApp(
     val navHostContent: @Composable (Modifier) -> Unit = { hostModifier ->
         NavHost(
             navController = navController,
-            startDestination = YolkerDestination.Stickers.graphRoute,
+            startDestination = initialDestination.graphRoute,
             modifier = hostModifier,
         ) {
             navigation(
@@ -241,7 +236,6 @@ fun YolkerApp(
                         uiState = packState,
                         onBack = { navController.popBackStack() },
                         onOpenStickersTab = {
-                            navController.popBackStack(YolkerDestination.StickerPacks.rootRoute, inclusive = false)
                             switchDestination(navController, YolkerDestination.Stickers)
                         },
                         onRenamePack = packViewModel::renamePack,
@@ -518,10 +512,7 @@ private fun switchDestination(
     destination: YolkerDestination,
 ) {
     navController.navigate(destination.graphRoute) {
-        popUpTo(navController.graph.findStartDestination().id) {
-            saveState = true
-        }
+        popUpTo(navController.graph.id)
         launchSingleTop = true
-        restoreState = true
     }
 }

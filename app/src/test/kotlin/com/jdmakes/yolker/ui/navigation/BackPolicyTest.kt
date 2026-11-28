@@ -41,4 +41,13 @@ class BackPolicyTest {
             )
         }
     }
+
+    @Test
+    fun `saved destination restores every valid destination and defaults unknown to Stickers`() {
+        assertEquals(YolkerDestination.Stickers, resolveSavedDestination(null))
+        assertEquals(YolkerDestination.Stickers, resolveSavedDestination("Home"))
+        YolkerDestination.entries.forEach { destination ->
+            assertEquals(destination, resolveSavedDestination(destination.name))
+        }
+    }
 }

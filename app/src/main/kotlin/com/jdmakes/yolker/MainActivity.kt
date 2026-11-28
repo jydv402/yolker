@@ -54,7 +54,6 @@ class MainActivity : ComponentActivity() {
                         dynamicColor = enabled
                         prefsStore.saveDynamicColor(enabled)
                     },
-                    onExitApp = { moveTaskToBack(true) },
                 )
             }
         }

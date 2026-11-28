@@ -2,6 +2,8 @@ package com.jdmakes.yolker.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.jdmakes.yolker.ui.navigation.YolkerDestination
+import com.jdmakes.yolker.ui.navigation.resolveSavedDestination
 import com.jdmakes.yolker.ui.theme.ThemeMode
 
 enum class WhatsAppMediaFolder(
@@ -73,11 +75,19 @@ class PrefsStore(context: Context) {
         prefs.edit { putInt(KEY_KEYBOARD_HEIGHT_DP, snapKeyboardHeightDp(heightDp)) }
     }
 
+    fun loadLastDestination(): YolkerDestination =
+        resolveSavedDestination(prefs.getString(KEY_LAST_DESTINATION, null))
+
+    fun saveLastDestination(destination: YolkerDestination) {
+        prefs.edit { putString(KEY_LAST_DESTINATION, destination.name) }
+    }
+
     companion object {
         private const val PREFS_NAME = "yolker_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         private const val KEY_KEYBOARD_HEIGHT_DP = "keyboard_height_dp"
+        private const val KEY_LAST_DESTINATION = "last_destination"
 
         const val DEFAULT_KEYBOARD_HEIGHT_DP = 330
         const val MIN_KEYBOARD_HEIGHT_DP = 240
