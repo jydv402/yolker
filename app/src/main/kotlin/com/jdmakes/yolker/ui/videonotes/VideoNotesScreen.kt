@@ -152,9 +152,9 @@ fun VideoNotesScreen(
                 VideoNotesContentState.PermissionRequired -> {
                     EmptyOrErrorState(
                         icon = Icons.Rounded.FolderOpen,
-                        title = "Choose WhatsApp Video Notes",
-                        description = "Grant read access to WhatsApp Video Notes so Yolker can scan weekly folders and organize clips by date.",
-                        primaryActionLabel = "Select WhatsApp Video Notes",
+                        title = "Choose WhatsApp Media",
+                        description = "Grant read access to your WhatsApp \"Media\" folder so Yolker can scan weekly folders and organize video notes by date.",
+                        primaryActionLabel = "Select WhatsApp Media",
                         onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
                     )
                 }
@@ -163,7 +163,7 @@ fun VideoNotesScreen(
                     EmptyOrErrorState(
                         icon = Icons.Rounded.FolderOff,
                         title = "Folder unavailable",
-                        description = "The previously selected WhatsApp Video Notes folder could not be read. Please select it again.",
+                        description = "The previously selected WhatsApp \"Media\" folder could not be read. Please select it again.",
                         primaryActionLabel = "Re-select folder",
                         onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
                     )

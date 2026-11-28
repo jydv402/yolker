@@ -176,9 +176,9 @@ fun VoiceNotesScreen(
                 VoiceNotesContentState.PermissionRequired -> {
                     EmptyOrErrorState(
                         icon = Icons.Rounded.FolderOpen,
-                        title = "Choose WhatsApp Voice Notes",
-                        description = "Grant read access to WhatsApp Voice Notes to organize weekly .opus voice notes by date and play them inline.",
-                        primaryActionLabel = "Select WhatsApp Voice Notes",
+                        title = "Choose WhatsApp Media",
+                        description = "Grant read access to your WhatsApp \"Media\" folder to organize weekly .opus voice notes by date and play them inline.",
+                        primaryActionLabel = "Select WhatsApp Media",
                         onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
                     )
                 }
@@ -187,7 +187,7 @@ fun VoiceNotesScreen(
                     EmptyOrErrorState(
                         icon = Icons.Rounded.FolderOff,
                         title = "Folder unavailable",
-                        description = "The previously selected WhatsApp Voice Notes folder could not be read. Please select it again.",
+                        description = "The previously selected WhatsApp \"Media\" folder could not be read. Please select it again.",
                         primaryActionLabel = "Re-select folder",
                         onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
                     )

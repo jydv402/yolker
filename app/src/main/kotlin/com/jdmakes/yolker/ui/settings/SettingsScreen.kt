@@ -22,18 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AutoAwesomeMotion
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -77,6 +74,7 @@ import com.jdmakes.yolker.YolkerApplication
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.PickFolderResult
 import com.jdmakes.yolker.data.PrefsStore
+import com.jdmakes.yolker.data.SafScanner
 import com.jdmakes.yolker.data.WhatsAppMediaFolder
 import com.jdmakes.yolker.ime.ImeSetupHelper
 import com.jdmakes.yolker.ui.theme.ThemeMode
@@ -96,7 +94,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
-    onStickersFolderPicked: (Uri?) -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -104,6 +101,7 @@ fun SettingsScreen(
     val container = (context.applicationContext as YolkerApplication).container
     val safScanner = container.safScanner
     val prefsStore = container.prefsStore
+    val liveStickerSource = container.liveStickerSource
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -126,60 +124,53 @@ fun SettingsScreen(
 
     var imeEnabled by remember { mutableStateOf(ImeSetupHelper.isYolkerImeEnabled(context)) }
     var keyboardHeightDp by remember { mutableIntStateOf(prefsStore.loadKeyboardHeightDp()) }
-    var pendingFolder by remember { mutableStateOf<WhatsAppMediaFolder?>(null) }
-    var folderStates by remember {
-        mutableStateOf<Map<WhatsAppMediaFolder, FolderAccessState>>(
-            mapOf(WhatsAppMediaFolder.Stickers to stickersFolderAccess),
-        )
+    var mediaFolderAccess by remember { mutableStateOf(stickersFolderAccess) }
+    var connectedSubfolders by remember { mutableStateOf<Set<WhatsAppMediaFolder>>(emptySet()) }
+
+    fun refreshMediaFolder() {
+        scope.launch {
+            val access = safScanner.checkMediaAccess()
+            mediaFolderAccess = access
+            connectedSubfolders = if (access is FolderAccessState.Ready) {
+                safScanner.inspectConnectedSubfolders(access.treeUri)
+            } else {
+                emptySet()
+            }
+        }
     }
 
     LaunchedEffect(stickersFolderAccess) {
-        folderStates = folderStates + (WhatsAppMediaFolder.Stickers to stickersFolderAccess)
-    }
-
-    fun refreshAllFolders() {
-        scope.launch {
-            val updated = WhatsAppMediaFolder.entries.associateWith { folder ->
-                safScanner.checkAccess(folder)
-            }
-            folderStates = updated
-        }
+        mediaFolderAccess = stickersFolderAccess
+        refreshMediaFolder()
     }
 
     LifecycleResumeEffect(Unit) {
         imeEnabled = ImeSetupHelper.isYolkerImeEnabled(context)
         keyboardHeightDp = prefsStore.loadKeyboardHeightDp()
-        refreshAllFolders()
+        refreshMediaFolder()
         onPauseOrDispose {}
     }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
-        val folder = pendingFolder
-        pendingFolder = null
-        if (folder == null || uri == null) return@rememberLauncherForActivityResult
-        if (folder == WhatsAppMediaFolder.Stickers) {
-            onStickersFolderPicked(uri)
-        }
+        if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            if (folder != WhatsAppMediaFolder.Stickers) {
-                when (val result = safScanner.inspectAndPersistPickedTree(folder, uri)) {
-                    is PickFolderResult.Accepted -> {
-                        snackbarHostState.showSnackbar("Connected ${folder.requiredFolderName}.")
-                    }
-                    is PickFolderResult.WrongFolder -> {
-                        val name = result.selectedName ?: "selected folder"
-                        snackbarHostState.showSnackbar(
-                            "Selected \"$name\" instead of \"${folder.requiredFolderName}\".",
-                        )
-                    }
-                    is PickFolderResult.Failed -> {
-                        snackbarHostState.showSnackbar(result.message)
+            when (val result = liveStickerSource.inspectAndScanPickedFolder(uri)) {
+                is PickFolderResult.Accepted -> {
+                    snackbarHostState.showSnackbar("Connected WhatsApp Media.")
+                }
+
+                is PickFolderResult.WrongFolder,
+                is PickFolderResult.MissingSubfolders,
+                is PickFolderResult.Failed,
+                -> {
+                    SafScanner.formatFolderPickError(result)?.let { message ->
+                        snackbarHostState.showSnackbar(message)
                     }
                 }
             }
-            refreshAllFolders()
+            refreshMediaFolder()
         }
     }
 
@@ -455,53 +446,51 @@ fun SettingsScreen(
                 }
 
                 item(key = "section_folders") {
-                    SettingsSection(title = "WhatsApp Folders") {
-                        WhatsAppMediaFolder.entries.forEachIndexed { index, folder ->
-                            val access = folderStates[folder] ?: FolderAccessState.NotPicked
-                            val isReady = access is FolderAccessState.Ready
-                            val statusLabel = when (access) {
-                                is FolderAccessState.Ready -> "Connected"
-                                FolderAccessState.PermissionRevoked -> "Permission revoked — tap to re-grant"
-                                FolderAccessState.FolderUnavailable -> "Folder unavailable — tap to re-select"
-                                FolderAccessState.NotPicked -> "Not selected — tap to grant access"
+                    SettingsSection(title = "WhatsApp Media") {
+                        val isReady = mediaFolderAccess is FolderAccessState.Ready
+                        val subfolderSummary = remember(connectedSubfolders) {
+                            WhatsAppMediaFolder.entries
+                                .filter { it in connectedSubfolders }
+                                .joinToString(", ") { it.shortLabel }
+                        }
+                        val statusLabel = when (mediaFolderAccess) {
+                            is FolderAccessState.Ready -> {
+                                if (subfolderSummary.isNotEmpty()) {
+                                    "Connected • $subfolderSummary"
+                                } else {
+                                    "Connected"
+                                }
                             }
-                            val leadingIcon = when (folder) {
-                                WhatsAppMediaFolder.Stickers -> Icons.Rounded.Collections
-                                WhatsAppMediaFolder.Statuses -> Icons.Rounded.AutoAwesomeMotion
-                                WhatsAppMediaFolder.VideoNotes -> Icons.Rounded.Videocam
-                                WhatsAppMediaFolder.VoiceNotes -> Icons.Rounded.GraphicEq
-                            }
-                            SegmentedListItem(
-                                onClick = {
-                                    pendingFolder = folder
-                                    folderPicker.launch(safScanner.initialFolderUriHint(folder))
-                                },
-                                shapes = ListItemDefaults.segmentedShapes(
-                                    index = index,
-                                    count = WhatsAppMediaFolder.entries.size,
-                                ),
-                                colors = rowColors,
-                                leadingContent = {
-                                    Icon(leadingIcon, contentDescription = null)
-                                },
-                                supportingContent = { Text(statusLabel) },
-                                trailingContent = {
-                                    if (isReady) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = "Connected",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                            contentDescription = "Select folder",
-                                        )
-                                    }
-                                },
-                            ) {
-                                Text(folder.displayTitle)
-                            }
+                            FolderAccessState.PermissionRevoked -> "Permission revoked — tap to re-grant"
+                            FolderAccessState.FolderUnavailable -> "Folder unavailable — tap to re-select"
+                            FolderAccessState.NotPicked -> "Not selected — tap to select WhatsApp Media"
+                        }
+                        SegmentedListItem(
+                            onClick = {
+                                folderPicker.launch(safScanner.initialMediaUriHint())
+                            },
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                            colors = rowColors,
+                            leadingContent = {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                            },
+                            supportingContent = { Text(statusLabel) },
+                            trailingContent = {
+                                if (isReady) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Connected",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = "Select WhatsApp Media folder",
+                                    )
+                                }
+                            },
+                        ) {
+                            Text("WhatsApp Media folder")
                         }
                     }
                 }

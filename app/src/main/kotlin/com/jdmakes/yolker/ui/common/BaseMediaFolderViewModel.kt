@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jdmakes.yolker.data.FolderAccessState
+import com.jdmakes.yolker.data.LiveStickerSource
 import com.jdmakes.yolker.data.MediaScanOutcome
 import com.jdmakes.yolker.data.PickFolderResult
 import com.jdmakes.yolker.data.SafScanner
@@ -48,6 +49,7 @@ private data class FolderScanStatus(
 abstract class BaseMediaFolderViewModel(
     private val folder: WhatsAppMediaFolder,
     protected val safScanner: SafScanner,
+    private val liveStickerSource: LiveStickerSource,
     private val shareHelper: ShareHelper,
 ) : ViewModel() {
     private val items = MutableStateFlow<List<ScannedMediaFile>>(emptyList())
@@ -76,12 +78,12 @@ abstract class BaseMediaFolderViewModel(
 
     protected abstract suspend fun scanFolder(treeUri: Uri): MediaScanOutcome
 
-    fun initialPickerHintUri(): Uri? = safScanner.initialFolderUriHint(folder)
+    fun initialPickerHintUri(): Uri? = safScanner.initialMediaUriHint()
 
     fun checkAccessAndScanIfReady() {
         if (scanJob?.isActive == true) return
         scanJob = viewModelScope.launch {
-            val access = safScanner.checkAccess(folder)
+            val access = safScanner.checkMediaAccess()
             if (access is FolderAccessState.Ready) {
                 scanStatus.value = scanStatus.value.copy(
                     access = access,
@@ -106,8 +108,9 @@ abstract class BaseMediaFolderViewModel(
         if (uri == null) return
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
-            when (val result = safScanner.inspectAndPersistPickedTree(folder, uri)) {
+            when (val result = safScanner.inspectAndPersistPickedMediaTree(uri)) {
                 is PickFolderResult.Accepted -> {
+                    liveStickerSource.refresh(force = true)
                     scanStatus.value = scanStatus.value.copy(
                         access = FolderAccessState.Ready(result.treeUri),
                         checkedOnce = true,
@@ -117,15 +120,14 @@ abstract class BaseMediaFolderViewModel(
                     runScan(result.treeUri)
                 }
 
-                is PickFolderResult.WrongFolder -> {
-                    val pickedName = result.selectedName ?: "selected folder"
-                    scanStatus.value = scanStatus.value.copy(
-                        snackbarMessage = "Selected \"$pickedName\" instead of \"${folder.requiredFolderName}\". Please pick the exact ${folder.requiredFolderName} folder.",
-                    )
-                }
-
-                is PickFolderResult.Failed -> {
-                    scanStatus.value = scanStatus.value.copy(snackbarMessage = result.message)
+                is PickFolderResult.WrongFolder,
+                is PickFolderResult.MissingSubfolders,
+                is PickFolderResult.Failed,
+                -> {
+                    val errorMsg = SafScanner.formatFolderPickError(result)
+                    if (errorMsg != null) {
+                        scanStatus.value = scanStatus.value.copy(snackbarMessage = errorMsg)
+                    }
                 }
             }
         }

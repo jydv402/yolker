@@ -278,6 +278,7 @@ fun YolkerApp(
                     val statusesViewModel: StatusesViewModel = viewModel(
                         factory = StatusesViewModel.factory(
                             safScanner = appContainer.safScanner,
+                            liveStickerSource = appContainer.liveStickerSource,
                             shareHelper = appContainer.shareHelper,
                         ),
                     )
@@ -312,6 +313,7 @@ fun YolkerApp(
                     val videoNotesViewModel: VideoNotesViewModel = viewModel(
                         factory = VideoNotesViewModel.factory(
                             safScanner = appContainer.safScanner,
+                            liveStickerSource = appContainer.liveStickerSource,
                             shareHelper = appContainer.shareHelper,
                         ),
                     )
@@ -346,6 +348,7 @@ fun YolkerApp(
                         factory = VoiceNotesViewModel.factory(
                             appContext = context.applicationContext,
                             safScanner = appContainer.safScanner,
+                            liveStickerSource = appContainer.liveStickerSource,
                             shareHelper = appContainer.shareHelper,
                         ),
                     )
@@ -382,7 +385,6 @@ fun YolkerApp(
                     onBack = { navController.popBackStack() },
                     onThemeModeChange = onThemeModeChange,
                     onDynamicColorChange = onDynamicColorChange,
-                    onStickersFolderPicked = stickersViewModel::onFolderPicked,
                     onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
                 )
             }

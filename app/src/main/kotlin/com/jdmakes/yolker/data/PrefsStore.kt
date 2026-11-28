@@ -7,34 +7,24 @@ import com.jdmakes.yolker.ui.navigation.resolveSavedDestination
 import com.jdmakes.yolker.ui.theme.ThemeMode
 
 enum class WhatsAppMediaFolder(
-    val requiredFolderName: String,
-    val initialDocumentId: String,
-    val prefsKey: String,
-    val displayTitle: String,
+    val subfolderName: String,
+    val shortLabel: String,
 ) {
     Stickers(
-        requiredFolderName = "WhatsApp Stickers",
-        initialDocumentId = "primary:Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Stickers",
-        prefsKey = "sticker_tree_uri",
-        displayTitle = "WhatsApp Stickers",
+        subfolderName = "WhatsApp Stickers",
+        shortLabel = "Stickers",
     ),
     Statuses(
-        requiredFolderName = ".Statuses",
-        initialDocumentId = "primary:Android/media/com.whatsapp/WhatsApp/Media/.Statuses",
-        prefsKey = "statuses_tree_uri",
-        displayTitle = "WhatsApp Statuses (.Statuses)",
+        subfolderName = ".Statuses",
+        shortLabel = "Statuses",
     ),
     VideoNotes(
-        requiredFolderName = "WhatsApp Video Notes",
-        initialDocumentId = "primary:Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video Notes",
-        prefsKey = "video_notes_tree_uri",
-        displayTitle = "WhatsApp Video Notes",
+        subfolderName = "WhatsApp Video Notes",
+        shortLabel = "Video Notes",
     ),
     VoiceNotes(
-        requiredFolderName = "WhatsApp Voice Notes",
-        initialDocumentId = "primary:Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes",
-        prefsKey = "voice_notes_tree_uri",
-        displayTitle = "WhatsApp Voice Notes",
+        subfolderName = "WhatsApp Voice Notes",
+        shortLabel = "Voice Notes",
     ),
 }
 
@@ -56,17 +46,14 @@ class PrefsStore(context: Context) {
         prefs.edit { putBoolean(KEY_DYNAMIC_COLOR, enabled) }
     }
 
-    fun loadTreeUri(folder: WhatsAppMediaFolder): String? = prefs.getString(folder.prefsKey, null)
+    fun loadMediaTreeUri(): String? = prefs.getString(KEY_MEDIA_TREE_URI, null)
 
-    fun saveTreeUri(folder: WhatsAppMediaFolder, uri: String?) {
+    fun saveMediaTreeUri(uri: String?) {
         prefs.edit {
-            if (uri == null) remove(folder.prefsKey) else putString(folder.prefsKey, uri)
+            if (uri == null) remove(KEY_MEDIA_TREE_URI) else putString(KEY_MEDIA_TREE_URI, uri)
+            LEGACY_FOLDER_KEYS.forEach(::remove)
         }
     }
-
-    fun loadStickerTreeUri(): String? = loadTreeUri(WhatsAppMediaFolder.Stickers)
-
-    fun saveStickerTreeUri(uri: String?) = saveTreeUri(WhatsAppMediaFolder.Stickers, uri)
 
     fun loadKeyboardHeightDp(): Int =
         snapKeyboardHeightDp(prefs.getInt(KEY_KEYBOARD_HEIGHT_DP, DEFAULT_KEYBOARD_HEIGHT_DP))
@@ -87,8 +74,15 @@ class PrefsStore(context: Context) {
         private const val PREFS_NAME = "yolker_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        private const val KEY_MEDIA_TREE_URI = "media_tree_uri"
         private const val KEY_KEYBOARD_HEIGHT_DP = "keyboard_height_dp"
         private const val KEY_LAST_DESTINATION = "last_destination"
+        private val LEGACY_FOLDER_KEYS = listOf(
+            "sticker_tree_uri",
+            "statuses_tree_uri",
+            "video_notes_tree_uri",
+            "voice_notes_tree_uri",
+        )
 
         const val DEFAULT_KEYBOARD_HEIGHT_DP = 330
         const val MIN_KEYBOARD_HEIGHT_DP = 240

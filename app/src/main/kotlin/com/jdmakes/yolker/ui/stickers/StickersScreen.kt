@@ -243,7 +243,7 @@ fun StickersScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Folder access lost. Re-grant WhatsApp Stickers.",
+                            text = "Folder access lost. Re-grant WhatsApp Media.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.weight(1f),
@@ -271,9 +271,9 @@ fun StickersScreen(
                 StickersContentState.PermissionRequired -> {
                     EmptyOrErrorState(
                         icon = Icons.Rounded.FolderOpen,
-                        title = "Choose WhatsApp Stickers",
-                        description = "Grant read access strictly to your \"WhatsApp Stickers\" folder so Yolker can index your .webp stickers.",
-                        primaryActionLabel = "Select WhatsApp Stickers",
+                        title = "Choose WhatsApp Media",
+                        description = "Grant read access to your WhatsApp \"Media\" folder so Yolker can index stickers, statuses, video notes, and voice notes.",
+                        primaryActionLabel = "Select WhatsApp Media",
                         onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
                     )
                 }
@@ -282,7 +282,7 @@ fun StickersScreen(
                     EmptyOrErrorState(
                         icon = Icons.Rounded.FolderOff,
                         title = "Folder unavailable",
-                        description = "The previously selected \"WhatsApp Stickers\" folder could not be read. Please select it again.",
+                        description = "The previously selected WhatsApp \"Media\" folder could not be read. Please select it again.",
                         primaryActionLabel = "Re-select folder",
                         onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
                     )

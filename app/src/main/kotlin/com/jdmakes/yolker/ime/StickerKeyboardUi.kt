@@ -248,7 +248,7 @@ fun StickerKeyboardUi(
                     }
                     activeFilter == ImeFilter.All && folderAccess !is FolderAccessState.Ready && stickers.isEmpty() -> {
                         ImeEmptyMessage(
-                            message = "Grant access to your WhatsApp Stickers folder in Yolker to browse stickers here.",
+                            message = "Grant access to your WhatsApp Media folder in Yolker to browse stickers here.",
                             actionLabel = "Open Yolker",
                             onAction = onOpenApp,
                         )

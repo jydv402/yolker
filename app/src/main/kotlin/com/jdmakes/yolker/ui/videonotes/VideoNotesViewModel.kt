@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.jdmakes.yolker.data.ArrivalDateGrouper
 import com.jdmakes.yolker.data.DatedMediaSection
 import com.jdmakes.yolker.data.FolderAccessState
+import com.jdmakes.yolker.data.LiveStickerSource
 import com.jdmakes.yolker.data.MediaScanOutcome
 import com.jdmakes.yolker.data.SafScanner
 import com.jdmakes.yolker.data.WhatsAppMediaFolder
@@ -37,10 +38,12 @@ data class VideoNotesUiState(
 
 class VideoNotesViewModel(
     safScanner: SafScanner,
+    liveStickerSource: LiveStickerSource,
     shareHelper: ShareHelper,
 ) : BaseMediaFolderViewModel(
     folder = WhatsAppMediaFolder.VideoNotes,
     safScanner = safScanner,
+    liveStickerSource = liveStickerSource,
     shareHelper = shareHelper,
 ) {
     val uiState: StateFlow<VideoNotesUiState> = folderSnapshotFlow
@@ -75,11 +78,12 @@ class VideoNotesViewModel(
     companion object {
         fun factory(
             safScanner: SafScanner,
+            liveStickerSource: LiveStickerSource,
             shareHelper: ShareHelper,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return VideoNotesViewModel(safScanner, shareHelper) as T
+                return VideoNotesViewModel(safScanner, liveStickerSource, shareHelper) as T
             }
         }
     }

@@ -18,6 +18,7 @@ sealed interface FolderAccessState {
 sealed interface PickFolderResult {
     data class Accepted(val treeUri: Uri) : PickFolderResult
     data class WrongFolder(val selectedName: String?) : PickFolderResult
+    data class MissingSubfolders(val selectedName: String?) : PickFolderResult
     data class Failed(val message: String) : PickFolderResult
 }
 
@@ -54,31 +55,28 @@ class SafScanner(
 ) {
     private val contentResolver = context.applicationContext.contentResolver
 
-    fun initialFolderUriHint(folder: WhatsAppMediaFolder): Uri? =
+    fun initialMediaUriHint(): Uri? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             DocumentsContract.buildDocumentUri(
                 EXTERNAL_STORAGE_AUTHORITY,
-                folder.initialDocumentId,
+                WHATSAPP_MEDIA_DOC_ID,
             )
         } else {
             null
         }
 
-    fun initialStickersUriHint(): Uri? = initialFolderUriHint(WhatsAppMediaFolder.Stickers)
-
-    suspend fun inspectAndPersistPickedTree(uri: Uri): PickFolderResult =
-        inspectAndPersistPickedTree(WhatsAppMediaFolder.Stickers, uri)
-
-    suspend fun inspectAndPersistPickedTree(
-        folder: WhatsAppMediaFolder,
-        uri: Uri,
-    ): PickFolderResult = withContext(Dispatchers.IO) {
+    suspend fun inspectAndPersistPickedMediaTree(uri: Uri): PickFolderResult = withContext(Dispatchers.IO) {
         val displayName = queryTreeRootName(uri)
-        if (!isRequiredFolderName(folder, displayName)) {
+        if (!isMediaRootFolderName(displayName)) {
             return@withContext PickFolderResult.WrongFolder(displayName)
         }
 
-        val previousUri = prefsStore.loadTreeUri(folder)?.let(Uri::parse)
+        val childDirectories = listRootSubdirectoryIds(uri)
+        if (!hasRequiredMediaSubfolder(childDirectories.keys)) {
+            return@withContext PickFolderResult.MissingSubfolders(displayName)
+        }
+
+        val previousUri = prefsStore.loadMediaTreeUri()?.let(Uri::parse)
         try {
             contentResolver.takePersistableUriPermission(
                 uri,
@@ -86,55 +84,65 @@ class SafScanner(
             )
         } catch (se: SecurityException) {
             return@withContext PickFolderResult.Failed(
-                se.message ?: "Could not persist read permission for ${folder.requiredFolderName}.",
+                se.message ?: "Could not persist read permission for WhatsApp Media.",
             )
         }
 
-        if (previousUri != null && previousUri != uri) {
-            runCatching {
-                contentResolver.releasePersistableUriPermission(
-                    previousUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+        contentResolver.persistedUriPermissions.forEach { perm ->
+            if (perm.uri != uri && perm.isReadPermission && (previousUri == null || perm.uri == previousUri)) {
+                runCatching {
+                    contentResolver.releasePersistableUriPermission(
+                        perm.uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
             }
         }
-        prefsStore.saveTreeUri(folder, uri.toString())
+        prefsStore.saveMediaTreeUri(uri.toString())
         PickFolderResult.Accepted(uri)
     }
 
-    suspend fun checkAccess(): FolderAccessState = checkAccess(WhatsAppMediaFolder.Stickers)
-
-    suspend fun checkAccess(folder: WhatsAppMediaFolder): FolderAccessState = withContext(Dispatchers.IO) {
-        val saved = prefsStore.loadTreeUri(folder) ?: return@withContext FolderAccessState.NotPicked
+    suspend fun checkMediaAccess(): FolderAccessState = withContext(Dispatchers.IO) {
+        val saved = prefsStore.loadMediaTreeUri() ?: return@withContext FolderAccessState.NotPicked
         val uri = runCatching { Uri.parse(saved) }.getOrNull()
             ?: return@withContext FolderAccessState.FolderUnavailable
 
-        val hasGrant = contentResolver.persistedUriPermissions.any { perm ->
-            perm.uri == uri && perm.isReadPermission
-        }
-        if (!hasGrant) {
+        if (!hasReadGrant(uri)) {
             return@withContext FolderAccessState.PermissionRevoked
         }
 
         val rootName = queryTreeRootName(uri)
-        if (!isRequiredFolderName(folder, rootName)) {
+        if (!isMediaRootFolderName(rootName)) {
+            return@withContext FolderAccessState.FolderUnavailable
+        }
+
+        val subdirs = listRootSubdirectoryIds(uri)
+        if (!hasRequiredMediaSubfolder(subdirs.keys)) {
             return@withContext FolderAccessState.FolderUnavailable
         }
 
         FolderAccessState.Ready(uri)
     }
 
-    suspend fun scanStickers(treeUri: Uri): ScanOutcome = withContext(Dispatchers.IO) {
-        if (!hasReadGrant(treeUri)) return@withContext ScanOutcome.PermissionLost
+    suspend fun inspectConnectedSubfolders(mediaTreeUri: Uri): Set<WhatsAppMediaFolder> =
+        withContext(Dispatchers.IO) {
+            if (!hasReadGrant(mediaTreeUri)) return@withContext emptySet()
+            val dirNames = listRootSubdirectoryIds(mediaTreeUri).keys
+            WhatsAppMediaFolder.entries.filterTo(LinkedHashSet()) { it.subfolderName in dirNames }
+        }
+
+    suspend fun scanStickers(mediaTreeUri: Uri): ScanOutcome = withContext(Dispatchers.IO) {
+        if (!hasReadGrant(mediaTreeUri)) return@withContext ScanOutcome.PermissionLost
 
         try {
-            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            val subfolderDocId = findSubfolderDocId(mediaTreeUri, WhatsAppMediaFolder.Stickers)
+                ?: return@withContext ScanOutcome.Success(emptyList())
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(mediaTreeUri, subfolderDocId)
             val results = ArrayList<ScannedSticker>()
 
             val queried = queryChildren(childrenUri) { docId, displayName, mimeType, sizeBytes, lastModifiedMs ->
                 if (!isValidStickerEntry(displayName, mimeType, sizeBytes)) return@queryChildren
-                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(mediaTreeUri, docId)
                 results.add(
                     ScannedSticker(
                         uri = docUri.toString(),
@@ -156,17 +164,18 @@ class SafScanner(
         }
     }
 
-    suspend fun scanStatuses(treeUri: Uri): MediaScanOutcome = withContext(Dispatchers.IO) {
-        if (!hasReadGrant(treeUri)) return@withContext MediaScanOutcome.PermissionLost
+    suspend fun scanStatuses(mediaTreeUri: Uri): MediaScanOutcome = withContext(Dispatchers.IO) {
+        if (!hasReadGrant(mediaTreeUri)) return@withContext MediaScanOutcome.PermissionLost
 
         try {
-            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            val subfolderDocId = findSubfolderDocId(mediaTreeUri, WhatsAppMediaFolder.Statuses)
+                ?: return@withContext MediaScanOutcome.Success(emptyList())
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(mediaTreeUri, subfolderDocId)
             val results = ArrayList<ScannedMediaFile>()
 
             val queried = queryChildren(childrenUri) { docId, displayName, mimeType, sizeBytes, lastModifiedMs ->
                 val kind = classifyStatusEntry(displayName, mimeType, sizeBytes) ?: return@queryChildren
-                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(mediaTreeUri, docId)
                 val resolvedMime = when (kind) {
                     MediaKind.Image -> resolveImageMime(displayName, mimeType)
                     MediaKind.Video -> "video/mp4"
@@ -200,24 +209,25 @@ class SafScanner(
     }
 
     suspend fun scanNestedMedia(
-        treeUri: Uri,
+        mediaTreeUri: Uri,
         folder: WhatsAppMediaFolder,
         maxDepth: Int = 2,
     ): MediaScanOutcome = withContext(Dispatchers.IO) {
-        if (!hasReadGrant(treeUri)) return@withContext MediaScanOutcome.PermissionLost
+        if (!hasReadGrant(mediaTreeUri)) return@withContext MediaScanOutcome.PermissionLost
 
         try {
-            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val subfolderDocId = findSubfolderDocId(mediaTreeUri, folder)
+                ?: return@withContext MediaScanOutcome.Success(emptyList())
             val queue = ArrayDeque<Pair<String, Int>>()
             val visitedDirs = HashSet<String>()
             val results = ArrayList<ScannedMediaFile>()
 
-            queue.add(rootDocId to 0)
-            visitedDirs.add(rootDocId)
+            queue.add(subfolderDocId to 0)
+            visitedDirs.add(subfolderDocId)
 
             while (queue.isNotEmpty()) {
                 val (dirDocId, depth) = queue.removeFirst()
-                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(mediaTreeUri, dirDocId)
                 val queried = queryChildren(childrenUri) { docId, displayName, mimeType, sizeBytes, lastModifiedMs ->
                     if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
                         if (depth < maxDepth && !displayName.startsWith(".") && visitedDirs.add(docId)) {
@@ -239,10 +249,12 @@ class SafScanner(
                             } else {
                                 null
                             }
-                        else -> null
+                        WhatsAppMediaFolder.Stickers,
+                        WhatsAppMediaFolder.Statuses,
+                        -> null
                     } ?: return@queryChildren
 
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(mediaTreeUri, docId)
                     results.add(
                         ScannedMediaFile(
                             uri = docUri.toString(),
@@ -255,7 +267,7 @@ class SafScanner(
                     )
                 }
                 if (!queried && depth == 0) {
-                    return@withContext MediaScanOutcome.Error("Unable to query ${folder.requiredFolderName}.")
+                    return@withContext MediaScanOutcome.Error("Unable to query ${folder.subfolderName}.")
                 }
             }
 
@@ -267,7 +279,7 @@ class SafScanner(
         } catch (_: SecurityException) {
             MediaScanOutcome.PermissionLost
         } catch (t: Throwable) {
-            MediaScanOutcome.Error(t.message ?: "Failed to read ${folder.requiredFolderName}.")
+            MediaScanOutcome.Error(t.message ?: "Failed to read ${folder.subfolderName}.")
         }
     }
 
@@ -275,6 +287,23 @@ class SafScanner(
         contentResolver.persistedUriPermissions.any { perm ->
             perm.uri == treeUri && perm.isReadPermission
         }
+
+    private fun findSubfolderDocId(
+        mediaTreeUri: Uri,
+        folder: WhatsAppMediaFolder,
+    ): String? = listRootSubdirectoryIds(mediaTreeUri)[folder.subfolderName]
+
+    private fun listRootSubdirectoryIds(mediaTreeUri: Uri): Map<String, String> {
+        val rootDocId = DocumentsContract.getTreeDocumentId(mediaTreeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(mediaTreeUri, rootDocId)
+        val dirs = LinkedHashMap<String, String>()
+        queryChildren(childrenUri) { docId, displayName, mimeType, _, _ ->
+            if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                dirs[displayName] = docId
+            }
+        }
+        return dirs
+    }
 
     private inline fun queryChildren(
         childrenUri: Uri,
@@ -323,8 +352,10 @@ class SafScanner(
     }
 
     companion object {
-        const val REQUIRED_FOLDER_NAME = "WhatsApp Stickers"
+        const val MEDIA_ROOT_FOLDER_NAME = "Media"
         private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+        private const val WHATSAPP_MEDIA_DOC_ID =
+            "primary:Android/media/com.whatsapp/WhatsApp/Media"
 
         private val CHILD_PROJECTION = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -334,11 +365,24 @@ class SafScanner(
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
 
-        fun isRequiredStickerFolderName(name: String?): Boolean =
-            isRequiredFolderName(WhatsAppMediaFolder.Stickers, name)
+        fun isMediaRootFolderName(name: String?): Boolean = name == MEDIA_ROOT_FOLDER_NAME
 
-        fun isRequiredFolderName(folder: WhatsAppMediaFolder, name: String?): Boolean =
-            name == folder.requiredFolderName
+        fun hasRequiredMediaSubfolder(childDirectoryNames: Collection<String>): Boolean =
+            childDirectoryNames.any { dirName ->
+                WhatsAppMediaFolder.entries.any { it.subfolderName == dirName }
+            }
+
+        fun formatFolderPickError(result: PickFolderResult): String? = when (result) {
+            is PickFolderResult.Accepted -> null
+            is PickFolderResult.WrongFolder -> {
+                val chosen = result.selectedName ?: "selected folder"
+                "Selected \"$chosen\". Please select WhatsApp's \"$MEDIA_ROOT_FOLDER_NAME\" folder."
+            }
+            is PickFolderResult.MissingSubfolders -> {
+                "\"${result.selectedName ?: MEDIA_ROOT_FOLDER_NAME}\" has none of WhatsApp Stickers, .Statuses, Video Notes, or Voice Notes. Select WhatsApp's Media folder."
+            }
+            is PickFolderResult.Failed -> result.message
+        }
 
         fun isValidStickerEntry(
             displayName: String,

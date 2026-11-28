@@ -9,17 +9,30 @@ import org.junit.Test
 
 class SafScannerFilterTest {
     @Test
-    fun `folder name must match expected WhatsApp folder exactly`() {
-        assertTrue(SafScanner.isRequiredStickerFolderName("WhatsApp Stickers"))
-        assertFalse(SafScanner.isRequiredStickerFolderName("Media"))
-        assertFalse(SafScanner.isRequiredStickerFolderName("WhatsApp Stickers "))
-        assertFalse(SafScanner.isRequiredStickerFolderName("whatsapp stickers"))
-        assertFalse(SafScanner.isRequiredStickerFolderName(null))
+    fun `media root folder name must equal Media exactly`() {
+        assertTrue(SafScanner.isMediaRootFolderName("Media"))
+        assertFalse(SafScanner.isMediaRootFolderName("media"))
+        assertFalse(SafScanner.isMediaRootFolderName("Media "))
+        assertFalse(SafScanner.isMediaRootFolderName("WhatsApp Stickers"))
+        assertFalse(SafScanner.isMediaRootFolderName("WhatsApp"))
+        assertFalse(SafScanner.isMediaRootFolderName(null))
+    }
 
-        assertTrue(SafScanner.isRequiredFolderName(WhatsAppMediaFolder.Statuses, ".Statuses"))
-        assertFalse(SafScanner.isRequiredFolderName(WhatsAppMediaFolder.Statuses, "Statuses"))
-        assertTrue(SafScanner.isRequiredFolderName(WhatsAppMediaFolder.VideoNotes, "WhatsApp Video Notes"))
-        assertTrue(SafScanner.isRequiredFolderName(WhatsAppMediaFolder.VoiceNotes, "WhatsApp Voice Notes"))
+    @Test
+    fun `media root requires at least one known WhatsApp media subfolder`() {
+        assertTrue(SafScanner.hasRequiredMediaSubfolder(listOf("WhatsApp Stickers")))
+        assertTrue(SafScanner.hasRequiredMediaSubfolder(listOf(".Statuses", "WhatsApp Images")))
+        assertTrue(SafScanner.hasRequiredMediaSubfolder(listOf("WhatsApp Video Notes")))
+        assertTrue(SafScanner.hasRequiredMediaSubfolder(listOf("WhatsApp Voice Notes")))
+        assertTrue(
+            SafScanner.hasRequiredMediaSubfolder(
+                listOf("WhatsApp Stickers", ".Statuses", "WhatsApp Video Notes", "WhatsApp Voice Notes"),
+            ),
+        )
+
+        assertFalse(SafScanner.hasRequiredMediaSubfolder(emptyList()))
+        assertFalse(SafScanner.hasRequiredMediaSubfolder(listOf("WhatsApp Images", "WhatsApp Video")))
+        assertFalse(SafScanner.hasRequiredMediaSubfolder(listOf("Statuses", "whatsapp stickers")))
     }
 
     @Test

@@ -36,7 +36,7 @@ class LiveStickerSource(
             return
         }
         scanJob = scope.launch {
-            val access = safScanner.checkAccess()
+            val access = safScanner.checkMediaAccess()
             if (access is FolderAccessState.Ready) {
                 _state.value = _state.value.copy(
                     access = access,
@@ -59,7 +59,7 @@ class LiveStickerSource(
     }
 
     suspend fun inspectAndScanPickedFolder(uri: Uri): PickFolderResult {
-        val result = safScanner.inspectAndPersistPickedTree(uri)
+        val result = safScanner.inspectAndPersistPickedMediaTree(uri)
         if (result is PickFolderResult.Accepted) {
             scanJob?.cancel()
             scanJob = scope.launch {

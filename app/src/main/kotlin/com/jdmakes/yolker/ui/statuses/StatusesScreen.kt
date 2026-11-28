@@ -195,9 +195,9 @@ fun StatusesScreen(
                 StatusesContentState.PermissionRequired -> {
                     EmptyOrErrorState(
                         icon = Icons.Rounded.FolderOpen,
-                        title = "Choose .Statuses folder",
-                        description = "Grant read access to WhatsApp Media/.Statuses so Yolker can display recent status photos and videos.",
-                        primaryActionLabel = "Select .Statuses",
+                        title = "Choose WhatsApp Media",
+                        description = "Grant read access to your WhatsApp \"Media\" folder so Yolker can display recent status photos and videos.",
+                        primaryActionLabel = "Select WhatsApp Media",
                         onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
                     )
                 }
@@ -206,8 +206,8 @@ fun StatusesScreen(
                     EmptyOrErrorState(
                         icon = Icons.Rounded.FolderOff,
                         title = "Folder unavailable",
-                        description = "The previously selected .Statuses folder could not be read. Please select it again.",
-                        primaryActionLabel = "Re-select .Statuses",
+                        description = "The previously selected WhatsApp \"Media\" folder could not be read. Please select it again.",
+                        primaryActionLabel = "Re-select WhatsApp Media",
                         onPrimaryAction = { folderPicker.launch(initialPickerHintUri) },
                     )
                 }

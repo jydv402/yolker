@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.jdmakes.yolker.data.FolderAccessState
+import com.jdmakes.yolker.data.LiveStickerSource
 import com.jdmakes.yolker.data.MediaKind
 import com.jdmakes.yolker.data.MediaScanOutcome
 import com.jdmakes.yolker.data.SafScanner
@@ -46,10 +47,12 @@ data class StatusesUiState(
 
 class StatusesViewModel(
     safScanner: SafScanner,
+    liveStickerSource: LiveStickerSource,
     shareHelper: ShareHelper,
 ) : BaseMediaFolderViewModel(
     folder = WhatsAppMediaFolder.Statuses,
     safScanner = safScanner,
+    liveStickerSource = liveStickerSource,
     shareHelper = shareHelper,
 ) {
     private val activeFilter = MutableStateFlow(StatusFilter.All)
@@ -101,11 +104,12 @@ class StatusesViewModel(
     companion object {
         fun factory(
             safScanner: SafScanner,
+            liveStickerSource: LiveStickerSource,
             shareHelper: ShareHelper,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return StatusesViewModel(safScanner, shareHelper) as T
+                return StatusesViewModel(safScanner, liveStickerSource, shareHelper) as T
             }
         }
     }

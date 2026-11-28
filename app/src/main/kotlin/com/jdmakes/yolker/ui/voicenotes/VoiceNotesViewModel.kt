@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.jdmakes.yolker.data.ArrivalDateGrouper
 import com.jdmakes.yolker.data.DatedMediaSection
 import com.jdmakes.yolker.data.FolderAccessState
+import com.jdmakes.yolker.data.LiveStickerSource
 import com.jdmakes.yolker.data.MediaScanOutcome
 import com.jdmakes.yolker.data.SafScanner
 import com.jdmakes.yolker.data.ScannedMediaFile
@@ -66,10 +67,12 @@ data class VoiceNotesUiState(
 class VoiceNotesViewModel(
     appContext: Context,
     safScanner: SafScanner,
+    liveStickerSource: LiveStickerSource,
     shareHelper: ShareHelper,
 ) : BaseMediaFolderViewModel(
     folder = WhatsAppMediaFolder.VoiceNotes,
     safScanner = safScanner,
+    liveStickerSource = liveStickerSource,
     shareHelper = shareHelper,
 ) {
     private val playbackState = MutableStateFlow(VoicePlaybackState())
@@ -252,11 +255,12 @@ class VoiceNotesViewModel(
         fun factory(
             appContext: Context,
             safScanner: SafScanner,
+            liveStickerSource: LiveStickerSource,
             shareHelper: ShareHelper,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return VoiceNotesViewModel(appContext, safScanner, shareHelper) as T
+                return VoiceNotesViewModel(appContext, safScanner, liveStickerSource, shareHelper) as T
             }
         }
     }

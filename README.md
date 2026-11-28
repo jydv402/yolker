@@ -6,7 +6,7 @@ Offline-first Android companion for browsing, organizing, playing, and sending W
 
 ## About
 
-Yolker gives you direct, local access to your on-device WhatsApp media without cloud uploads, ads, or broad storage permissions. Built natively in Kotlin and Jetpack Compose, it uses Android's **Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`)** so you explicitly grant read access only to the folders you choose (`WhatsApp Stickers`, `.Statuses`, `WhatsApp Video Notes`, and `WhatsApp Voice Notes`).
+Yolker gives you direct, local access to your on-device WhatsApp media without cloud uploads, ads, or broad storage permissions. Built natively in Kotlin and Jetpack Compose, it uses Android's **Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`)** so you grant read access once to WhatsApp's parent **`Media`** folder, through which Yolker accesses `WhatsApp Stickers`, `.Statuses`, `WhatsApp Video Notes`, and `WhatsApp Voice Notes`.
 
 Your stickers and custom sticker packs are indexed locally in Room for fast browsing and power a dedicated **Yolker Stickers** input-method keyboard (`InputMethodService`) that inserts static and animated `.webp` stickers directly into chats without flattening animated frames.
 
@@ -82,7 +82,7 @@ To build a release APK (configured for R8 shrinking when release signing propert
 ```
 
 ### First-Time Setup on Device
-1. Open **Yolker** and select your **WhatsApp Stickers** folder when prompted (or configure all four folders anytime under **Settings -> WhatsApp Folders**).
+1. Open **Yolker** and select your WhatsApp **`Media`** folder when prompted (or update it anytime under **Settings -> WhatsApp Media -> WhatsApp Media folder**). This single grant unlocks Stickers, Statuses, Video Notes, and Voice Notes together.
 2. To send stickers directly inside chats, go to **Settings -> Sticker Keyboard -> Keyboard settings**, enable **Yolker Stickers**, then use **Switch keyboard** (or the system keyboard switcher) inside a chat input field.
 
 ---

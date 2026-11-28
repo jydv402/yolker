@@ -166,7 +166,7 @@ class StickersViewModel(
         checkAccessAndScanIfReady()
     }
 
-    fun initialPickerHintUri(): Uri? = safScanner.initialStickersUriHint()
+    fun initialPickerHintUri(): Uri? = safScanner.initialMediaUriHint()
 
     fun selectChipFilter(filter: StickerChipFilter) {
         chipFilter.value = if (filter != StickerChipFilter.All && chipFilter.value == filter) {
@@ -190,16 +190,14 @@ class StickersViewModel(
         viewModelScope.launch {
             when (val pickResult = liveStickerSource.inspectAndScanPickedFolder(uri)) {
                 is PickFolderResult.Accepted -> Unit
-                is PickFolderResult.WrongFolder -> {
-                    val chosen = pickResult.selectedName ?: "selected folder"
-                    uiMessages.value = uiMessages.value.copy(
-                        snackbarMessage = "Selected \"$chosen\". Please select the \"${SafScanner.REQUIRED_FOLDER_NAME}\" folder.",
-                    )
-                }
-                is PickFolderResult.Failed -> {
-                    uiMessages.value = uiMessages.value.copy(
-                        snackbarMessage = pickResult.message,
-                    )
+                is PickFolderResult.WrongFolder,
+                is PickFolderResult.MissingSubfolders,
+                is PickFolderResult.Failed,
+                -> {
+                    val errorMsg = SafScanner.formatFolderPickError(pickResult)
+                    if (errorMsg != null) {
+                        uiMessages.value = uiMessages.value.copy(snackbarMessage = errorMsg)
+                    }
                 }
             }
         }
