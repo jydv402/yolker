@@ -70,6 +70,25 @@ class PrefsStore(context: Context) {
         prefs.edit { putString(KEY_LAST_DESTINATION, destination.name) }
     }
 
+    fun loadOnboardingCompleted(): Boolean = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+
+    fun saveOnboardingCompleted(completed: Boolean) {
+        prefs.edit { putBoolean(KEY_ONBOARDING_COMPLETED, completed) }
+    }
+
+    fun shouldShowOnboarding(): Boolean {
+        val completed = loadOnboardingCompleted()
+        val hasMediaUri = !loadMediaTreeUri().isNullOrBlank()
+        val shouldShow = resolveShouldShowOnboarding(
+            onboardingCompleted = completed,
+            hasMediaTreeUri = hasMediaUri,
+        )
+        if (!shouldShow && !completed) {
+            saveOnboardingCompleted(true)
+        }
+        return shouldShow
+    }
+
     companion object {
         private const val PREFS_NAME = "yolker_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
@@ -77,6 +96,7 @@ class PrefsStore(context: Context) {
         private const val KEY_MEDIA_TREE_URI = "media_tree_uri"
         private const val KEY_KEYBOARD_HEIGHT_DP = "keyboard_height_dp"
         private const val KEY_LAST_DESTINATION = "last_destination"
+        private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private val LEGACY_FOLDER_KEYS = listOf(
             "sticker_tree_uri",
             "statuses_tree_uri",
@@ -88,6 +108,11 @@ class PrefsStore(context: Context) {
         const val MIN_KEYBOARD_HEIGHT_DP = 240
         const val MAX_KEYBOARD_HEIGHT_DP = 420
         const val KEYBOARD_HEIGHT_STEP_DP = 10
+
+        fun resolveShouldShowOnboarding(
+            onboardingCompleted: Boolean,
+            hasMediaTreeUri: Boolean,
+        ): Boolean = !onboardingCompleted && !hasMediaTreeUri
 
         fun snapKeyboardHeightDp(rawDp: Int): Int {
             val clamped = rawDp.coerceIn(MIN_KEYBOARD_HEIGHT_DP, MAX_KEYBOARD_HEIGHT_DP)

@@ -3,4 +3,10 @@
     <style name="Theme.Yolker" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/yolker_bg_dark</item>
     </style>
+
+    <style name="Theme.Yolker.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/yolker_bg_dark</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="postSplashScreenTheme">@style/Theme.Yolker</item>
+    </style>
 </resources>

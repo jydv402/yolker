@@ -1,28 +1,60 @@
 package com.jdmakes.yolker
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.graphics.Color
 import android.os.Bundle
+import android.view.View
+import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.animation.doOnEnd
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.jdmakes.yolker.ui.navigation.YolkerApp
+import com.jdmakes.yolker.ui.onboarding.OnboardingScreen
 import com.jdmakes.yolker.ui.theme.YolkerTheme
 import com.jdmakes.yolker.ui.theme.resolveDarkTheme
 
 class MainActivity : ComponentActivity() {
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+
+        splashScreen.setOnExitAnimationListener { splashScreenView ->
+            val fadeOut = ObjectAnimator.ofFloat(splashScreenView.view, View.ALPHA, 1f, 0f)
+            val scaleX = ObjectAnimator.ofFloat(splashScreenView.view, View.SCALE_X, 1f, 0.94f)
+            val scaleY = ObjectAnimator.ofFloat(splashScreenView.view, View.SCALE_Y, 1f, 0.94f)
+            AnimatorSet().apply {
+                playTogether(fadeOut, scaleX, scaleY)
+                duration = 220L
+                interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+                doOnEnd { splashScreenView.remove() }
+                start()
+            }
+        }
+
         val prefsStore = (application as YolkerApplication).container.prefsStore
+        val startWithOnboarding = prefsStore.shouldShowOnboarding()
 
         setContent {
             var themeMode by remember { mutableStateOf(prefsStore.loadThemeMode()) }
             var dynamicColor by remember { mutableStateOf(prefsStore.loadDynamicColor()) }
+            var showOnboarding by remember { mutableStateOf(startWithOnboarding) }
             val darkTheme = resolveDarkTheme(themeMode)
 
             DisposableEffect(darkTheme) {
@@ -43,18 +75,40 @@ class MainActivity : ComponentActivity() {
                 themeMode = themeMode,
                 dynamicColor = dynamicColor,
             ) {
-                YolkerApp(
-                    themeMode = themeMode,
-                    dynamicColor = dynamicColor,
-                    onThemeModeChange = { nextMode ->
-                        themeMode = nextMode
-                        prefsStore.saveThemeMode(nextMode)
+                val motionScheme = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = showOnboarding,
+                    transitionSpec = {
+                        (fadeIn(motionScheme.slowEffectsSpec()) +
+                            scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = motionScheme.defaultSpatialSpec(),
+                            )) togetherWith fadeOut(motionScheme.fastEffectsSpec())
                     },
-                    onDynamicColorChange = { enabled ->
-                        dynamicColor = enabled
-                        prefsStore.saveDynamicColor(enabled)
-                    },
-                )
+                    label = "root_onboarding_gate",
+                ) { isOnboarding ->
+                    if (isOnboarding) {
+                        OnboardingScreen(
+                            onCompleteOnboarding = {
+                                prefsStore.saveOnboardingCompleted(true)
+                                showOnboarding = false
+                            },
+                        )
+                    } else {
+                        YolkerApp(
+                            themeMode = themeMode,
+                            dynamicColor = dynamicColor,
+                            onThemeModeChange = { nextMode ->
+                                themeMode = nextMode
+                                prefsStore.saveThemeMode(nextMode)
+                            },
+                            onDynamicColorChange = { enabled ->
+                                dynamicColor = enabled
+                                prefsStore.saveDynamicColor(enabled)
+                            },
+                        )
+                    }
+                }
             }
         }
     }
