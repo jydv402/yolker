@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOff
@@ -44,9 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.ScannedMediaFile
+import com.jdmakes.yolker.ui.common.BottomLoadMoreIndicator
 import com.jdmakes.yolker.ui.common.EmptyOrErrorState
 import com.jdmakes.yolker.ui.common.ExpressiveLoadingState
 import com.jdmakes.yolker.ui.common.GooglePhotosMediaCell
+import com.jdmakes.yolker.ui.common.LazyGridPrefetchEffect
 import com.jdmakes.yolker.ui.common.MediaViewerDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,7 +58,9 @@ fun VideoNotesScreen(
     uiState: VideoNotesUiState,
     initialPickerHintUri: Uri?,
     onFolderPicked: (Uri?) -> Unit,
+    onEnsureLoaded: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onShareItem: (ScannedMediaFile) -> Unit,
     onExportItem: (sourceUri: String, destUri: Uri) -> Unit,
     onSnackbarShown: () -> Unit,
@@ -79,7 +84,7 @@ fun VideoNotesScreen(
     }
 
     LifecycleResumeEffect(Unit) {
-        onRefresh()
+        onEnsureLoaded()
         onPauseOrDispose {}
     }
 
@@ -118,7 +123,7 @@ fun VideoNotesScreen(
                         Text("Video Notes", style = MaterialTheme.typography.titleLarge)
                         if (uiState.totalCount > 0) {
                             Text(
-                                text = "${uiState.totalCount} clips",
+                                text = "${uiState.totalCount}${if (uiState.hasMore) "+" else ""} clips",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -192,12 +197,25 @@ fun VideoNotesScreen(
                 }
 
                 is VideoNotesContentState.Ready -> {
+                    val gridState = rememberLazyGridState()
+                    val renderedItemCount = remember(content.sections) {
+                        content.sections.sumOf { 1 + it.items.size }
+                    }
+                    LazyGridPrefetchEffect(
+                        gridState = gridState,
+                        totalCount = renderedItemCount,
+                        hasMore = uiState.hasMore,
+                        isLoadingMore = uiState.isLoadingMore,
+                        onLoadMore = onLoadMore,
+                    )
+
                     PullToRefreshBox(
                         isRefreshing = uiState.isScanning,
                         onRefresh = onRefresh,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 110.dp),
                             contentPadding = PaddingValues(bottom = 96.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -236,6 +254,14 @@ fun VideoNotesScreen(
                                         item = item,
                                         onClick = { previewedUri = item.uri },
                                     )
+                                }
+                            }
+                            if (uiState.isLoadingMore && uiState.hasMore) {
+                                item(
+                                    key = "video_notes_loading_footer",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    BottomLoadMoreIndicator()
                                 }
                             }
                         }

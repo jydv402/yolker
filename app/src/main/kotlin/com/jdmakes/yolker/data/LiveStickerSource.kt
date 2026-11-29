@@ -14,6 +14,7 @@ data class LiveStickersSnapshot(
     val access: FolderAccessState = FolderAccessState.NotPicked,
     val checkedOnce: Boolean = false,
     val isScanning: Boolean = false,
+    val isInitialScanComplete: Boolean = false,
     val stickers: List<ScannedSticker> = emptyList(),
     val stickersByUri: Map<String, ScannedSticker> = emptyMap(),
     val errorMessage: String? = null,
@@ -29,6 +30,13 @@ class LiveStickerSource(
 
     val state: StateFlow<LiveStickersSnapshot> = _state.asStateFlow()
 
+    fun ensureLoaded() {
+        val current = _state.value
+        if (!current.checkedOnce || current.access !is FolderAccessState.Ready) {
+            refresh(force = false)
+        }
+    }
+
     fun refresh(force: Boolean = false) {
         if (force) {
             scanJob?.cancel()
@@ -42,6 +50,7 @@ class LiveStickerSource(
                     access = access,
                     checkedOnce = true,
                     isScanning = true,
+                    isInitialScanComplete = false,
                     errorMessage = null,
                 )
                 runScan(access.treeUri)
@@ -50,6 +59,7 @@ class LiveStickerSource(
                     access = access,
                     checkedOnce = true,
                     isScanning = false,
+                    isInitialScanComplete = true,
                     stickers = emptyList(),
                     stickersByUri = emptyMap(),
                     errorMessage = null,
@@ -67,6 +77,7 @@ class LiveStickerSource(
                     access = FolderAccessState.Ready(result.treeUri),
                     checkedOnce = true,
                     isScanning = true,
+                    isInitialScanComplete = false,
                     errorMessage = null,
                 )
                 runScan(result.treeUri)
@@ -76,7 +87,24 @@ class LiveStickerSource(
     }
 
     private suspend fun runScan(treeUri: Uri) {
-        when (val outcome = safScanner.scanStickers(treeUri)) {
+        val outcome = safScanner.streamStickers(
+            mediaTreeUri = treeUri,
+            firstBatchSize = MediaPagination.STICKER_PAGE_SIZE,
+        ) { firstBatch ->
+            // Paint the first 60 stickers immediately without waiting for the rest of the folder.
+            val batchByUri = firstBatch.associateByTo(HashMap(firstBatch.size)) { it.uri }
+            _state.value = LiveStickersSnapshot(
+                access = FolderAccessState.Ready(treeUri),
+                checkedOnce = true,
+                isScanning = false,
+                isInitialScanComplete = false,
+                stickers = firstBatch,
+                stickersByUri = batchByUri,
+                errorMessage = null,
+            )
+        }
+
+        when (outcome) {
             is ScanOutcome.Success -> {
                 val sorted = outcome.items.sortedWith(
                     compareByDescending<ScannedSticker> { it.lastModifiedMs }
@@ -87,6 +115,7 @@ class LiveStickerSource(
                     access = FolderAccessState.Ready(treeUri),
                     checkedOnce = true,
                     isScanning = false,
+                    isInitialScanComplete = true,
                     stickers = sorted,
                     stickersByUri = byUri,
                     errorMessage = null,
@@ -99,6 +128,7 @@ class LiveStickerSource(
                     access = FolderAccessState.PermissionRevoked,
                     checkedOnce = true,
                     isScanning = false,
+                    isInitialScanComplete = true,
                     stickers = emptyList(),
                     stickersByUri = emptyMap(),
                     errorMessage = null,
@@ -109,6 +139,7 @@ class LiveStickerSource(
                 _state.value = _state.value.copy(
                     checkedOnce = true,
                     isScanning = false,
+                    isInitialScanComplete = true,
                     errorMessage = outcome.message,
                 )
             }

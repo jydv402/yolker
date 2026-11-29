@@ -30,6 +30,8 @@ sealed interface VideoNotesContentState {
 
 data class VideoNotesUiState(
     val isScanning: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = false,
     val totalCount: Int = 0,
     val folderAccess: FolderAccessState = FolderAccessState.NotPicked,
     val content: VideoNotesContentState = VideoNotesContentState.Loading,
@@ -46,6 +48,8 @@ class VideoNotesViewModel(
     liveStickerSource = liveStickerSource,
     shareHelper = shareHelper,
 ) {
+    override val usesSubfolderPaging: Boolean = true
+
     val uiState: StateFlow<VideoNotesUiState> = folderSnapshotFlow
         .map { snapshot ->
             val content = when (val base = snapshot.content) {
@@ -60,6 +64,8 @@ class VideoNotesViewModel(
             }
             VideoNotesUiState(
                 isScanning = snapshot.isScanning,
+                isLoadingMore = snapshot.isLoadingMore,
+                hasMore = snapshot.hasMore,
                 totalCount = snapshot.allItems.size,
                 folderAccess = snapshot.folderAccess,
                 content = content,

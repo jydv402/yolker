@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -62,8 +63,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jdmakes.yolker.data.ArrivalDateGrouper
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.ScannedMediaFile
+import com.jdmakes.yolker.ui.common.BottomLoadMoreIndicator
 import com.jdmakes.yolker.ui.common.EmptyOrErrorState
 import com.jdmakes.yolker.ui.common.ExpressiveLoadingState
+import com.jdmakes.yolker.ui.common.LazyListPrefetchEffect
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -71,7 +74,9 @@ fun VoiceNotesScreen(
     uiState: VoiceNotesUiState,
     initialPickerHintUri: Uri?,
     onFolderPicked: (Uri?) -> Unit,
+    onEnsureLoaded: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onTogglePlay: (ScannedMediaFile) -> Unit,
     onSeekFraction: (Float) -> Unit,
     onPausePlayback: () -> Unit,
@@ -98,7 +103,7 @@ fun VoiceNotesScreen(
     }
 
     LifecycleResumeEffect(Unit) {
-        onRefresh()
+        onEnsureLoaded()
         onPauseOrDispose {}
     }
 
@@ -142,7 +147,7 @@ fun VoiceNotesScreen(
                         Text("Voice Notes", style = MaterialTheme.typography.titleLarge)
                         if (uiState.totalCount > 0) {
                             Text(
-                                text = "${uiState.totalCount} voice notes",
+                                text = "${uiState.totalCount}${if (uiState.hasMore) "+" else ""} voice notes",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -216,12 +221,25 @@ fun VoiceNotesScreen(
                 }
 
                 is VoiceNotesContentState.Ready -> {
+                    val listState = rememberLazyListState()
+                    val renderedItemCount = remember(content.sections) {
+                        content.sections.sumOf { 1 + it.items.size }
+                    }
+                    LazyListPrefetchEffect(
+                        listState = listState,
+                        totalCount = renderedItemCount,
+                        hasMore = uiState.hasMore,
+                        isLoadingMore = uiState.isLoadingMore,
+                        onLoadMore = onLoadMore,
+                    )
+
                     PullToRefreshBox(
                         isRefreshing = uiState.isScanning,
                         onRefresh = onRefresh,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         LazyColumn(
+                            state = listState,
                             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 96.dp),
                             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                             modifier = Modifier.fillMaxSize(),
@@ -267,6 +285,11 @@ fun VoiceNotesScreen(
                                             exportLauncher.launch(item.displayName)
                                         },
                                     )
+                                }
+                            }
+                            if (uiState.isLoadingMore && uiState.hasMore) {
+                                item(key = "voice_notes_loading_footer") {
+                                    BottomLoadMoreIndicator()
                                 }
                             }
                         }

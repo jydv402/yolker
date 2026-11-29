@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
@@ -62,19 +64,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.StickerItem
 import com.jdmakes.yolker.data.db.PackSummary
+import com.jdmakes.yolker.ui.common.BottomLoadMoreIndicator
 import com.jdmakes.yolker.ui.common.EmptyOrErrorState
 import com.jdmakes.yolker.ui.common.ExpressiveLoadingState
+import com.jdmakes.yolker.ui.common.LazyGridPrefetchEffect
 import com.jdmakes.yolker.ui.packs.AddToPackSheet
 import com.jdmakes.yolker.ui.packs.PackNameDialog
 
@@ -84,7 +89,9 @@ fun StickersScreen(
     uiState: StickersUiState,
     initialPickerHintUri: Uri?,
     onFolderPicked: (Uri?) -> Unit,
+    onEnsureLoaded: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadMoreStickers: () -> Unit,
     onSelectChipFilter: (StickerChipFilter) -> Unit,
     onToggleFavorite: (StickerItem) -> Unit,
     onToggleSelection: (String) -> Unit,
@@ -125,7 +132,7 @@ fun StickersScreen(
     }
 
     LifecycleResumeEffect(Unit) {
-        onRefresh()
+        onEnsureLoaded()
         onPauseOrDispose {}
     }
 
@@ -331,12 +338,23 @@ fun StickersScreen(
                 }
 
                 is StickersContentState.Ready -> {
+                    val gridState = rememberLazyGridState()
+                    val isActivelyFetchingMore = !uiState.isInitialScanComplete && uiState.hasMoreStickers
+                    LazyGridPrefetchEffect(
+                        gridState = gridState,
+                        totalCount = content.stickers.size,
+                        hasMore = uiState.hasMoreStickers,
+                        isLoadingMore = false,
+                        onLoadMore = onLoadMoreStickers,
+                    )
+
                     PullToRefreshBox(
                         isRefreshing = uiState.isScanning && !uiState.isSelecting,
                         onRefresh = onRefresh,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 96.dp),
                             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 96.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -360,6 +378,14 @@ fun StickersScreen(
                                     },
                                     onLongClick = { onToggleSelection(sticker.uri) },
                                 )
+                            }
+                            if (isActivelyFetchingMore) {
+                                item(
+                                    key = "stickers_loading_footer",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    BottomLoadMoreIndicator()
+                                }
                             }
                         }
                     }
@@ -506,7 +532,8 @@ private fun StickerGridCell(
                 .padding(8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            SubcomposeAsyncImage(
+            val errorPainter = rememberVectorPainter(Icons.Rounded.BrokenImage)
+            AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(sticker.uri)
                     .size(256)
@@ -514,14 +541,8 @@ private fun StickerGridCell(
                     .build(),
                 contentDescription = sticker.displayName,
                 contentScale = ContentScale.Fit,
+                error = errorPainter,
                 modifier = Modifier.fillMaxSize(),
-                error = {
-                    Icon(
-                        imageVector = Icons.Rounded.BrokenImage,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
             )
             if (isSelected) {
                 Icon(

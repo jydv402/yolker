@@ -6,10 +6,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.LiveStickerSource
+import com.jdmakes.yolker.data.MediaPagination
 import com.jdmakes.yolker.data.MediaScanOutcome
 import com.jdmakes.yolker.data.PickFolderResult
 import com.jdmakes.yolker.data.SafScanner
 import com.jdmakes.yolker.data.ScannedMediaFile
+import com.jdmakes.yolker.data.SubfolderBatchOutcome
+import com.jdmakes.yolker.data.SubfolderScanSession
+import com.jdmakes.yolker.data.SubfolderSessionOpenOutcome
 import com.jdmakes.yolker.data.WhatsAppMediaFolder
 import com.jdmakes.yolker.share.ExportOutcome
 import com.jdmakes.yolker.share.ShareHelper
@@ -32,6 +36,8 @@ sealed interface MediaFolderState {
 
 data class MediaFolderSnapshot(
     val isScanning: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = false,
     val folderAccess: FolderAccessState = FolderAccessState.NotPicked,
     val content: MediaFolderState = MediaFolderState.Loading,
     val allItems: List<ScannedMediaFile> = emptyList(),
@@ -42,6 +48,8 @@ private data class FolderScanStatus(
     val access: FolderAccessState = FolderAccessState.NotPicked,
     val checkedOnce: Boolean = false,
     val isScanning: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
 )
@@ -56,6 +64,10 @@ abstract class BaseMediaFolderViewModel(
     private val scanStatus = MutableStateFlow(FolderScanStatus())
     private val shareIntentsChannel = Channel<Intent>(Channel.BUFFERED)
     private var scanJob: Job? = null
+    private var loadMoreJob: Job? = null
+    private var activeSession: SubfolderScanSession? = null
+
+    protected open val usesSubfolderPaging: Boolean = false
 
     val shareIntents = shareIntentsChannel.receiveAsFlow()
 
@@ -65,6 +77,8 @@ abstract class BaseMediaFolderViewModel(
     ) { scannedItems, status ->
         MediaFolderSnapshot(
             isScanning = status.isScanning,
+            isLoadingMore = status.isLoadingMore,
+            hasMore = status.hasMore,
             folderAccess = status.access,
             content = resolveContentState(scannedItems, status),
             allItems = scannedItems,
@@ -80,8 +94,19 @@ abstract class BaseMediaFolderViewModel(
 
     fun initialPickerHintUri(): Uri? = safScanner.initialMediaUriHint()
 
+    fun ensureAccessAndLoaded() {
+        val current = scanStatus.value
+        if (current.checkedOnce && current.access is FolderAccessState.Ready && (items.value.isNotEmpty() || !current.hasMore)) {
+            return
+        }
+        checkAccessAndScanIfReady()
+    }
+
     fun checkAccessAndScanIfReady() {
         if (scanJob?.isActive == true) return
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        activeSession = null
         scanJob = viewModelScope.launch {
             val access = safScanner.checkMediaAccess()
             if (access is FolderAccessState.Ready) {
@@ -89,6 +114,8 @@ abstract class BaseMediaFolderViewModel(
                     access = access,
                     checkedOnce = true,
                     isScanning = true,
+                    isLoadingMore = false,
+                    hasMore = false,
                     errorMessage = null,
                 )
                 runScan(access.treeUri)
@@ -98,8 +125,61 @@ abstract class BaseMediaFolderViewModel(
                     access = access,
                     checkedOnce = true,
                     isScanning = false,
+                    isLoadingMore = false,
+                    hasMore = false,
                     errorMessage = null,
                 )
+            }
+        }
+    }
+
+    fun loadMore() {
+        if (!usesSubfolderPaging) return
+        val session = activeSession ?: return
+        if (!scanStatus.value.hasMore || scanStatus.value.isLoadingMore || scanJob?.isActive == true || loadMoreJob?.isActive == true) {
+            return
+        }
+        loadMoreJob = viewModelScope.launch {
+            scanStatus.value = scanStatus.value.copy(isLoadingMore = true)
+            when (
+                val batchOutcome = safScanner.scanNextSubfolderBatch(
+                    session = session,
+                    targetItems = MediaPagination.MEDIA_BATCH_TARGET_ITEMS,
+                )
+            ) {
+                is SubfolderBatchOutcome.Batch -> {
+                    activeSession = batchOutcome.nextSession
+                    if (batchOutcome.newItems.isNotEmpty()) {
+                        val merged = (items.value + batchOutcome.newItems)
+                            .distinctBy { it.uri }
+                            .sortedWith(
+                                compareByDescending<ScannedMediaFile> { it.lastModifiedMs }
+                                    .thenBy { it.displayName },
+                            )
+                        items.value = merged
+                    }
+                    scanStatus.value = scanStatus.value.copy(
+                        isLoadingMore = false,
+                        hasMore = batchOutcome.hasMore,
+                    )
+                }
+
+                SubfolderBatchOutcome.PermissionLost -> {
+                    activeSession = null
+                    items.value = emptyList()
+                    scanStatus.value = scanStatus.value.copy(
+                        access = FolderAccessState.PermissionRevoked,
+                        isLoadingMore = false,
+                        hasMore = false,
+                    )
+                }
+
+                is SubfolderBatchOutcome.Error -> {
+                    scanStatus.value = scanStatus.value.copy(
+                        isLoadingMore = false,
+                        snackbarMessage = batchOutcome.message,
+                    )
+                }
             }
         }
     }
@@ -107,6 +187,9 @@ abstract class BaseMediaFolderViewModel(
     fun onFolderPicked(uri: Uri?) {
         if (uri == null) return
         scanJob?.cancel()
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        activeSession = null
         scanJob = viewModelScope.launch {
             when (val result = safScanner.inspectAndPersistPickedMediaTree(uri)) {
                 is PickFolderResult.Accepted -> {
@@ -115,6 +198,8 @@ abstract class BaseMediaFolderViewModel(
                         access = FolderAccessState.Ready(result.treeUri),
                         checkedOnce = true,
                         isScanning = true,
+                        isLoadingMore = false,
+                        hasMore = false,
                         errorMessage = null,
                     )
                     runScan(result.treeUri)
@@ -172,30 +257,101 @@ abstract class BaseMediaFolderViewModel(
     }
 
     private suspend fun runScan(treeUri: Uri) {
-        when (val outcome = scanFolder(treeUri)) {
-            is MediaScanOutcome.Success -> {
-                items.value = outcome.items
-                scanStatus.value = scanStatus.value.copy(
-                    access = FolderAccessState.Ready(treeUri),
-                    isScanning = false,
-                    errorMessage = null,
-                )
+        if (!usesSubfolderPaging) {
+            when (val outcome = scanFolder(treeUri)) {
+                is MediaScanOutcome.Success -> {
+                    items.value = outcome.items
+                    scanStatus.value = scanStatus.value.copy(
+                        access = FolderAccessState.Ready(treeUri),
+                        isScanning = false,
+                        hasMore = false,
+                        errorMessage = null,
+                    )
+                }
+
+                MediaScanOutcome.PermissionLost -> {
+                    items.value = emptyList()
+                    scanStatus.value = scanStatus.value.copy(
+                        access = FolderAccessState.PermissionRevoked,
+                        isScanning = false,
+                        hasMore = false,
+                        errorMessage = null,
+                    )
+                }
+
+                is MediaScanOutcome.Error -> {
+                    scanStatus.value = scanStatus.value.copy(
+                        isScanning = false,
+                        hasMore = false,
+                        errorMessage = outcome.message,
+                        snackbarMessage = outcome.message,
+                    )
+                }
+            }
+            return
+        }
+
+        when (val openOutcome = safScanner.openSubfolderSession(treeUri, folder)) {
+            is SubfolderSessionOpenOutcome.Ready -> {
+                when (
+                    val batchOutcome = safScanner.scanNextSubfolderBatch(
+                        session = openOutcome.session,
+                        targetItems = MediaPagination.MEDIA_BATCH_TARGET_ITEMS,
+                    )
+                ) {
+                    is SubfolderBatchOutcome.Batch -> {
+                        activeSession = batchOutcome.nextSession
+                        items.value = batchOutcome.newItems
+                        scanStatus.value = scanStatus.value.copy(
+                            access = FolderAccessState.Ready(treeUri),
+                            isScanning = false,
+                            isLoadingMore = false,
+                            hasMore = batchOutcome.hasMore,
+                            errorMessage = null,
+                        )
+                    }
+
+                    SubfolderBatchOutcome.PermissionLost -> {
+                        activeSession = null
+                        items.value = emptyList()
+                        scanStatus.value = scanStatus.value.copy(
+                            access = FolderAccessState.PermissionRevoked,
+                            isScanning = false,
+                            hasMore = false,
+                            errorMessage = null,
+                        )
+                    }
+
+                    is SubfolderBatchOutcome.Error -> {
+                        activeSession = null
+                        scanStatus.value = scanStatus.value.copy(
+                            isScanning = false,
+                            hasMore = false,
+                            errorMessage = batchOutcome.message,
+                            snackbarMessage = batchOutcome.message,
+                        )
+                    }
+                }
             }
 
-            MediaScanOutcome.PermissionLost -> {
+            SubfolderSessionOpenOutcome.PermissionLost -> {
+                activeSession = null
                 items.value = emptyList()
                 scanStatus.value = scanStatus.value.copy(
                     access = FolderAccessState.PermissionRevoked,
                     isScanning = false,
+                    hasMore = false,
                     errorMessage = null,
                 )
             }
 
-            is MediaScanOutcome.Error -> {
+            is SubfolderSessionOpenOutcome.Error -> {
+                activeSession = null
                 scanStatus.value = scanStatus.value.copy(
                     isScanning = false,
-                    errorMessage = outcome.message,
-                    snackbarMessage = outcome.message,
+                    hasMore = false,
+                    errorMessage = openOutcome.message,
+                    snackbarMessage = openOutcome.message,
                 )
             }
         }

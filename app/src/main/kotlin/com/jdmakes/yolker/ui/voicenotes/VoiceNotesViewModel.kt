@@ -57,6 +57,8 @@ data class VoicePlaybackState(
 
 data class VoiceNotesUiState(
     val isScanning: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = false,
     val totalCount: Int = 0,
     val folderAccess: FolderAccessState = FolderAccessState.NotPicked,
     val content: VoiceNotesContentState = VoiceNotesContentState.Loading,
@@ -75,6 +77,7 @@ class VoiceNotesViewModel(
     liveStickerSource = liveStickerSource,
     shareHelper = shareHelper,
 ) {
+    override val usesSubfolderPaging: Boolean = true
     private val playbackState = MutableStateFlow(VoicePlaybackState())
     private var progressTickerJob: Job? = null
 
@@ -164,6 +167,8 @@ class VoiceNotesViewModel(
         }
         VoiceNotesUiState(
             isScanning = snapshot.isScanning,
+            isLoadingMore = snapshot.isLoadingMore,
+            hasMore = snapshot.hasMore,
             totalCount = snapshot.allItems.size,
             folderAccess = snapshot.folderAccess,
             content = content,

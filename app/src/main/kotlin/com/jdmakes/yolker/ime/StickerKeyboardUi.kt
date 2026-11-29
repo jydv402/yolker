@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -44,8 +46,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -53,13 +60,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.jdmakes.yolker.data.FolderAccessState
+import com.jdmakes.yolker.data.MediaPagination
 import com.jdmakes.yolker.data.PrefsStore
 import com.jdmakes.yolker.data.StickerItem
 import com.jdmakes.yolker.data.db.PackSummary
+import com.jdmakes.yolker.ui.common.LazyGridPrefetchEffect
 
 sealed interface ImeFilter {
     data object Recent : ImeFilter
@@ -283,14 +293,37 @@ fun StickerKeyboardUi(
                     }
                     else -> {
                         val context = LocalContext.current
+                        val gridState = rememberLazyGridState()
+                        var visibleLimit by remember(activeFilter) {
+                            mutableIntStateOf(MediaPagination.STICKER_PAGE_SIZE)
+                        }
+                        val pagedStickers = remember(stickers, visibleLimit) {
+                            if (stickers.size > visibleLimit) stickers.take(visibleLimit) else stickers
+                        }
+                        val hasMore = stickers.size > visibleLimit
+
+                        LazyGridPrefetchEffect(
+                            gridState = gridState,
+                            totalCount = pagedStickers.size,
+                            hasMore = hasMore,
+                            isLoadingMore = false,
+                            onLoadMore = {
+                                visibleLimit = MediaPagination.advancePageLimit(
+                                    currentLimit = visibleLimit,
+                                    totalCount = stickers.size,
+                                )
+                            },
+                        )
+
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 74.dp),
                             contentPadding = PaddingValues(10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(stickers, key = { it.uri }) { sticker ->
+                            items(pagedStickers, key = { it.uri }) { sticker ->
                                 Card(
                                     shape = MaterialTheme.shapes.small,
                                     colors = CardDefaults.cardColors(
@@ -307,7 +340,8 @@ fun StickerKeyboardUi(
                                             .padding(6.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        SubcomposeAsyncImage(
+                                        val errorPainter = rememberVectorPainter(Icons.Rounded.BrokenImage)
+                                        AsyncImage(
                                             model = ImageRequest.Builder(context)
                                                 .data(sticker.uri)
                                                 .size(200)
@@ -315,14 +349,8 @@ fun StickerKeyboardUi(
                                                 .build(),
                                             contentDescription = sticker.displayName,
                                             contentScale = ContentScale.Fit,
+                                            error = errorPainter,
                                             modifier = Modifier.fillMaxSize(),
-                                            error = {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.BrokenImage,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            },
                                         )
                                     }
                                 }

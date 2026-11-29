@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.LiveStickerSource
 import com.jdmakes.yolker.data.LiveStickersSnapshot
+import com.jdmakes.yolker.data.MediaPagination
 import com.jdmakes.yolker.data.PackWriteResult
 import com.jdmakes.yolker.data.PickFolderResult
 import com.jdmakes.yolker.data.SafScanner
@@ -52,7 +53,9 @@ sealed interface StickersContentState {
 data class StickersUiState(
     val chipFilter: StickerChipFilter = StickerChipFilter.All,
     val isScanning: Boolean = false,
+    val isInitialScanComplete: Boolean = true,
     val totalCount: Int = 0,
+    val hasMoreStickers: Boolean = false,
     val selectedUris: Set<String> = emptySet(),
     val packs: List<PackSummary> = emptyList(),
     val packDialogError: String? = null,
@@ -78,6 +81,7 @@ class StickersViewModel(
     private val chipFilter = MutableStateFlow<StickerChipFilter>(StickerChipFilter.All)
     private val selectedUris = MutableStateFlow<Set<String>>(emptySet())
     private val uiMessages = MutableStateFlow(StickersUiMessages())
+    private val visibleLimit = MutableStateFlow(MediaPagination.STICKER_PAGE_SIZE)
     private val shareIntentsChannel = Channel<Intent>(Channel.BUFFERED)
 
     val shareIntents = shareIntentsChannel.receiveAsFlow()
@@ -99,6 +103,7 @@ class StickersViewModel(
         chipFilter,
         selectedUris,
         uiMessages,
+        visibleLimit,
     ) { args ->
         val snapshot = args[0] as LiveStickersSnapshot
         @Suppress("UNCHECKED_CAST")
@@ -111,6 +116,7 @@ class StickersViewModel(
         @Suppress("UNCHECKED_CAST")
         val selected = args[5] as Set<String>
         val messages = args[6] as StickersUiMessages
+        val limit = args[7] as Int
 
         val effectiveFilter = if (rawFilter is StickerChipFilter.Pack && packs.none { it.id == rawFilter.packId }) {
             chipFilter.value = StickerChipFilter.All
@@ -120,7 +126,7 @@ class StickersViewModel(
         }
 
         val favoriteUriSet = favorites.mapTo(HashSet(favorites.size)) { it.uri }
-        val visibleStickers = when (effectiveFilter) {
+        val allVisibleStickers = when (effectiveFilter) {
             StickerChipFilter.All -> snapshot.stickers.map { scanned ->
                 scanned.toStickerItem(isFavorite = scanned.uri in favoriteUriSet)
             }
@@ -136,11 +142,19 @@ class StickersViewModel(
             )
         }
 
-        val visibleUris = visibleStickers.asSequence().map { it.uri }.toHashSet()
+        val visibleUris = allVisibleStickers.asSequence().map { it.uri }.toHashSet()
         val prunedSelection = if (selected.isEmpty()) selected else selected.filterTo(HashSet()) { it in visibleUris }
+        val pagedStickers = if (allVisibleStickers.size > limit) {
+            allVisibleStickers.take(limit)
+        } else {
+            allVisibleStickers
+        }
+        val hasMoreStickers = allVisibleStickers.size > limit ||
+            (effectiveFilter == StickerChipFilter.All && !snapshot.isInitialScanComplete && snapshot.stickers.isNotEmpty())
+
         val contentState = resolveContentState(
             totalCount = snapshot.stickers.size,
-            visibleStickers = visibleStickers,
+            visibleStickers = pagedStickers,
             filter = effectiveFilter,
             snapshot = snapshot,
         )
@@ -148,7 +162,9 @@ class StickersViewModel(
         StickersUiState(
             chipFilter = effectiveFilter,
             isScanning = snapshot.isScanning,
+            isInitialScanComplete = snapshot.isInitialScanComplete,
             totalCount = snapshot.stickers.size,
+            hasMoreStickers = hasMoreStickers,
             selectedUris = prunedSelection,
             packs = packs,
             packDialogError = messages.packDialogError,
@@ -163,7 +179,7 @@ class StickersViewModel(
     )
 
     init {
-        checkAccessAndScanIfReady()
+        ensureAccessAndLoaded()
     }
 
     fun initialPickerHintUri(): Uri? = safScanner.initialMediaUriHint()
@@ -174,15 +190,30 @@ class StickersViewModel(
         } else {
             filter
         }
+        visibleLimit.value = MediaPagination.STICKER_PAGE_SIZE
         selectedUris.value = emptySet()
     }
 
     fun showAllStickers() {
         chipFilter.value = StickerChipFilter.All
+        visibleLimit.value = MediaPagination.STICKER_PAGE_SIZE
+    }
+
+    fun ensureAccessAndLoaded() {
+        liveStickerSource.ensureLoaded()
     }
 
     fun checkAccessAndScanIfReady() {
-        liveStickerSource.refresh()
+        visibleLimit.value = MediaPagination.STICKER_PAGE_SIZE
+        liveStickerSource.refresh(force = true)
+    }
+
+    fun loadMoreStickers() {
+        val currentTotal = uiState.value.totalCount.coerceAtLeast(visibleLimit.value + MediaPagination.STICKER_PAGE_SIZE)
+        visibleLimit.value = MediaPagination.advancePageLimit(
+            currentLimit = visibleLimit.value,
+            totalCount = currentTotal,
+        )
     }
 
     fun onFolderPicked(uri: Uri?) {

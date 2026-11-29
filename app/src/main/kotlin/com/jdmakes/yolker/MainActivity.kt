@@ -48,8 +48,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val prefsStore = (application as YolkerApplication).container.prefsStore
+        val container = (application as YolkerApplication).container
+        val prefsStore = container.prefsStore
         val startWithOnboarding = prefsStore.shouldShowOnboarding()
+        if (!startWithOnboarding) {
+            container.liveStickerSource.ensureLoaded()
+        }
 
         setContent {
             var themeMode by remember { mutableStateOf(prefsStore.loadThemeMode()) }
@@ -91,6 +95,7 @@ class MainActivity : ComponentActivity() {
                         OnboardingScreen(
                             onCompleteOnboarding = {
                                 prefsStore.saveOnboardingCompleted(true)
+                                container.liveStickerSource.ensureLoaded()
                                 showOnboarding = false
                             },
                         )
