@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,12 +52,32 @@ class AppUpdateController(
     private val launchIntentsChannel = Channel<Intent>(Channel.BUFFERED)
 
     private var hasCheckedStartupThisSession = false
+    private var hasCleanedStartupThisSession = false
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
 
     val state: StateFlow<AppUpdateUiState> = mutableState.asStateFlow()
     val statusMessages = statusMessagesChannel.receiveAsFlow()
     val launchIntents = launchIntentsChannel.receiveAsFlow()
+
+    fun cleanupStaleApksOnStartup() {
+        if (hasCleanedStartupThisSession) return
+        hasCleanedStartupThisSession = true
+        if (downloadJob?.isActive == true) return
+        when (mutableState.value.downloadState) {
+            is ApkDownloadState.Downloading,
+            is ApkDownloadState.NeedsInstallPermission,
+            is ApkDownloadState.ReadyToInstall,
+            -> return
+
+            ApkDownloadState.Idle,
+            is ApkDownloadState.Failed,
+            -> Unit
+        }
+        scope.launch {
+            repository.clearDownloadedApks()
+        }
+    }
 
     fun checkOnStartupIfDue(
         currentVersion: String,
@@ -179,12 +200,16 @@ class AppUpdateController(
     }
 
     fun dismissSheet() {
-        downloadJob?.cancel()
+        val activeDownload = downloadJob
         downloadJob = null
         mutableState.value = mutableState.value.copy(
             activeUpdate = null,
             downloadState = ApkDownloadState.Idle,
         )
+        scope.launch {
+            activeDownload?.cancelAndJoin()
+            repository.clearDownloadedApks()
+        }
     }
 
     private suspend fun dispatchInstallOrPermission(apkUri: Uri) {

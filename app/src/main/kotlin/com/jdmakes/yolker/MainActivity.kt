@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val container = (application as YolkerApplication).container
+        container.appUpdateController.cleanupStaleApksOnStartup()
         val prefsStore = container.prefsStore
         val startWithOnboarding = prefsStore.shouldShowOnboarding()
         if (!startWithOnboarding) {

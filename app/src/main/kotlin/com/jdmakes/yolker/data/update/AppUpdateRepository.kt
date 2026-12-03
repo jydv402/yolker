@@ -78,15 +78,17 @@ class AppUpdateRepository(
         }
     }
 
+    suspend fun clearDownloadedApks(): Int = withContext(Dispatchers.IO) {
+        clearUpdatesDir(File(appContext.cacheDir, UPDATES_DIR_NAME))
+    }
+
     suspend fun downloadApk(
         asset: ReleaseApkAsset,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): Result<Uri> = withContext(Dispatchers.IO) {
-        val updatesDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
+        val updatesDir = File(appContext.cacheDir, UPDATES_DIR_NAME).apply { mkdirs() }
         // Keep only the current download under cacheDir/updates.
-        updatesDir.listFiles()?.forEach { existing ->
-            runCatching { existing.delete() }
-        }
+        clearUpdatesDir(updatesDir)
 
         val safeFileName = asset.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val partFile = File(updatesDir, "$safeFileName.part")
@@ -214,10 +216,21 @@ class AppUpdateRepository(
     companion object {
         const val DEFAULT_LATEST_RELEASE_URL =
             "https://api.github.com/repos/jydv402/yolker/releases/latest"
+        private const val UPDATES_DIR_NAME = "updates"
         private const val TIMEOUT_MS = 10_000
         private const val DOWNLOAD_READ_TIMEOUT_MS = 20_000
         private const val MAX_REDIRECTS = 5
         private const val PROGRESS_STEP_BYTES = 48 * 1024L
+
+        internal fun clearUpdatesDir(updatesDir: File): Int {
+            if (!updatesDir.exists()) return 0
+            var deletedCount = 0
+            updatesDir.listFiles()?.forEach { entry ->
+                val deleted = runCatching { entry.deleteRecursively() }.getOrDefault(false)
+                if (deleted) deletedCount++
+            }
+            return deletedCount
+        }
 
         fun parseReleaseJson(
             jsonBody: String,
