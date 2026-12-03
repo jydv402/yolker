@@ -213,6 +213,7 @@ fun YolkerApp(
                         onEnsureLoaded = stickersViewModel::ensureAccessAndLoaded,
                         onRefresh = stickersViewModel::checkAccessAndScanIfReady,
                         onLoadMoreStickers = stickersViewModel::loadMoreStickers,
+                        onEnsureIndexLoaded = stickersViewModel::ensureLimitCoversIndex,
                         onSelectChipFilter = stickersViewModel::selectChipFilter,
                         onToggleFavorite = stickersViewModel::toggleFavorite,
                         onToggleSelection = stickersViewModel::toggleSelection,
@@ -222,6 +223,8 @@ fun YolkerApp(
                             stickersViewModel.shareStickers(listOf(sticker), clearSelectionAfter = false)
                         },
                         onExportSticker = stickersViewModel::exportSticker,
+                        onDeleteFromDevice = stickersViewModel::deleteStickerFromDevice,
+                        onClearWriteRegrantRequest = stickersViewModel::clearWritePermissionRegrantRequest,
                         onAddToPack = stickersViewModel::addStickersToPack,
                         onCreatePackWithStickers = stickersViewModel::createPackWithStickers,
                         onClearPackDialogError = stickersViewModel::clearPackDialogError,

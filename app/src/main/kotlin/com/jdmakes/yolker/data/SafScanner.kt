@@ -75,6 +75,12 @@ sealed interface SubfolderBatchOutcome {
     data class Error(val message: String) : SubfolderBatchOutcome
 }
 
+sealed interface DeleteDocumentOutcome {
+    data object Deleted : DeleteDocumentOutcome
+    data object WritePermissionRequired : DeleteDocumentOutcome
+    data class Failed(val message: String) : DeleteDocumentOutcome
+}
+
 class SafScanner(
     private val context: Context,
     private val prefsStore: PrefsStore,
@@ -106,12 +112,19 @@ class SafScanner(
         try {
             contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
-        } catch (se: SecurityException) {
-            return@withContext PickFolderResult.Failed(
-                se.message ?: "Could not persist read permission for WhatsApp Media.",
-            )
+        } catch (_: SecurityException) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (se: SecurityException) {
+                return@withContext PickFolderResult.Failed(
+                    se.message ?: "Could not persist permission for WhatsApp Media.",
+                )
+            }
         }
 
         contentResolver.persistedUriPermissions.forEach { perm ->
@@ -119,8 +132,15 @@ class SafScanner(
                 runCatching {
                     contentResolver.releasePersistableUriPermission(
                         perm.uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                     )
+                }.onFailure {
+                    runCatching {
+                        contentResolver.releasePersistableUriPermission(
+                            perm.uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
                 }
             }
         }
@@ -480,9 +500,37 @@ class SafScanner(
         -> null
     }
 
+    suspend fun deleteStickerDocument(stickerUri: String): DeleteDocumentOutcome =
+        withContext(Dispatchers.IO) {
+            val savedTree = prefsStore.loadMediaTreeUri()?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                ?: return@withContext DeleteDocumentOutcome.WritePermissionRequired
+            if (!hasWriteGrant(savedTree)) {
+                return@withContext DeleteDocumentOutcome.WritePermissionRequired
+            }
+
+            try {
+                val docUri = Uri.parse(stickerUri)
+                val deleted = DocumentsContract.deleteDocument(contentResolver, docUri)
+                if (deleted) {
+                    DeleteDocumentOutcome.Deleted
+                } else {
+                    DeleteDocumentOutcome.Failed("Android could not delete this sticker file.")
+                }
+            } catch (_: SecurityException) {
+                DeleteDocumentOutcome.WritePermissionRequired
+            } catch (t: Throwable) {
+                DeleteDocumentOutcome.Failed(t.message ?: "Failed to delete sticker.")
+            }
+        }
+
     private fun hasReadGrant(treeUri: Uri): Boolean =
         contentResolver.persistedUriPermissions.any { perm ->
             perm.uri == treeUri && perm.isReadPermission
+        }
+
+    private fun hasWriteGrant(treeUri: Uri): Boolean =
+        contentResolver.persistedUriPermissions.any { perm ->
+            perm.uri == treeUri && perm.isWritePermission
         }
 
     private fun findSubfolderDocId(

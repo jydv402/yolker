@@ -75,6 +75,14 @@ class StickerRepository(
         recentDao.upsert(RecentStickerEntity(uri = uri, lastUsedAtMs = usedAtMs))
     }
 
+    suspend fun removeStickerReferences(uri: String) {
+        database.withTransaction {
+            favoriteDao.delete(uri)
+            recentDao.deleteByUris(listOf(uri))
+            packDao.deleteByMediaUris(listOf(uri))
+        }
+    }
+
     suspend fun pruneMissingUris(validUris: Set<String>): PruneResult = database.withTransaction {
         val missingFavorites = favoriteDao.getAllUris().filter { it !in validUris }
         val missingRecents = recentDao.getAllUris().filter { it !in validUris }

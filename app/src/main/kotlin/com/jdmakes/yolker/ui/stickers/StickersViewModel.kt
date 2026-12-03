@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.jdmakes.yolker.data.DeleteDocumentOutcome
 import com.jdmakes.yolker.data.FolderAccessState
 import com.jdmakes.yolker.data.LiveStickerSource
 import com.jdmakes.yolker.data.LiveStickersSnapshot
@@ -62,6 +63,7 @@ data class StickersUiState(
     val folderAccess: FolderAccessState = FolderAccessState.NotPicked,
     val content: StickersContentState = StickersContentState.Loading,
     val snackbarMessage: String? = null,
+    val requiresWritePermissionRegrant: Boolean = false,
 ) {
     val isSelecting: Boolean get() = selectedUris.isNotEmpty()
 }
@@ -69,6 +71,7 @@ data class StickersUiState(
 private data class StickersUiMessages(
     val snackbarMessage: String? = null,
     val packDialogError: String? = null,
+    val requiresWritePermissionRegrant: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -171,6 +174,7 @@ class StickersViewModel(
             folderAccess = snapshot.access,
             content = contentState,
             snackbarMessage = messages.snackbarMessage,
+            requiresWritePermissionRegrant = messages.requiresWritePermissionRegrant,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -214,6 +218,44 @@ class StickersViewModel(
             currentLimit = visibleLimit.value,
             totalCount = currentTotal,
         )
+    }
+
+    fun ensureLimitCoversIndex(targetIndex: Int) {
+        val needed = targetIndex + MediaPagination.STICKER_PAGE_SIZE
+        if (needed > visibleLimit.value) {
+            visibleLimit.value = needed.coerceAtMost(uiState.value.totalCount.coerceAtLeast(needed))
+        }
+    }
+
+    fun deleteStickerFromDevice(item: StickerItem, onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            when (val outcome = safScanner.deleteStickerDocument(item.uri)) {
+                DeleteDocumentOutcome.Deleted -> {
+                    liveStickerSource.removeSticker(item.uri)
+                    repository.removeStickerReferences(item.uri)
+                    if (item.uri in selectedUris.value) {
+                        selectedUris.value = selectedUris.value - item.uri
+                    }
+                    uiMessages.value = uiMessages.value.copy(
+                        snackbarMessage = "Deleted \"${item.displayName}\" from device.",
+                        requiresWritePermissionRegrant = false,
+                    )
+                    onDeleted()
+                }
+
+                DeleteDocumentOutcome.WritePermissionRequired -> {
+                    uiMessages.value = uiMessages.value.copy(requiresWritePermissionRegrant = true)
+                }
+
+                is DeleteDocumentOutcome.Failed -> {
+                    uiMessages.value = uiMessages.value.copy(snackbarMessage = outcome.message)
+                }
+            }
+        }
+    }
+
+    fun clearWritePermissionRegrantRequest() {
+        uiMessages.value = uiMessages.value.copy(requiresWritePermissionRegrant = false)
     }
 
     fun onFolderPicked(uri: Uri?) {

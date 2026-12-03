@@ -37,6 +37,17 @@ class LiveStickerSource(
         }
     }
 
+    fun removeSticker(uri: String) {
+        val current = _state.value
+        if (uri !in current.stickersByUri) return
+        val updatedList = current.stickers.filterNot { it.uri == uri }
+        val updatedMap = HashMap(current.stickersByUri).apply { remove(uri) }
+        _state.value = current.copy(
+            stickers = updatedList,
+            stickersByUri = updatedMap,
+        )
+    }
+
     fun refresh(force: Boolean = false) {
         if (force) {
             scanJob?.cancel()
