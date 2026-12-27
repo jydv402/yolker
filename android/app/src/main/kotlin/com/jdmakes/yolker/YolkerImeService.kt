@@ -8,7 +8,6 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -30,19 +29,37 @@ class YolkerImeService : InputMethodService() {
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var flutterEngine: FlutterEngine? = null
     private var flutterView: FlutterView? = null
+    private var inputContainer: FrameLayout? = null
     private var channel: MethodChannel? = null
     private var bottomInsetPx: Int = 0
 
     override fun onCreateInputView(): View {
         window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val engine = flutterEngine ?: createAndBindEngine()
+        // InputMethodService overwrites the root view's LayoutParams with MATCH_PARENT/WRAP_CONTENT,
+        // so enforce exact keyboard height in onMeasure instead of via LayoutParams.
+        val container = object : FrameLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val desired = computeDesiredViewHeightPx()
+                val maxHeight = MeasureSpec.getSize(heightMeasureSpec)
+                val finalHeight = if (maxHeight > 0) desired.coerceAtMost(maxHeight) else desired
+                super.onMeasure(
+                    widthMeasureSpec,
+                    MeasureSpec.makeMeasureSpec(finalHeight, MeasureSpec.EXACTLY),
+                )
+            }
+        }
         val view = FlutterView(this, FlutterTextureView(this))
-        view.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            computeDesiredViewHeightPx(),
-            Gravity.BOTTOM,
+        // Attach synchronously with engine creation so SettingsChannel sends font config before warm-up layout.
+        view.attachToFlutterEngine(engine)
+        container.addView(
+            view,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
         )
-        view.setOnApplyWindowInsetsListener { _, insets ->
+        container.setOnApplyWindowInsetsListener { _, insets ->
             val nextBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 insets.getInsets(WindowInsets.Type.navigationBars()).bottom
             } else {
@@ -51,14 +68,13 @@ class YolkerImeService : InputMethodService() {
             }
             if (nextBottom != bottomInsetPx) {
                 bottomInsetPx = nextBottom
-                updateFlutterViewHeight()
+                container.requestLayout()
             }
             insets
         }
-        // Attach synchronously with engine creation so SettingsChannel sends font config before warm-up layout.
-        view.attachToFlutterEngine(engine)
         flutterView = view
-        return view
+        inputContainer = container
+        return container
     }
 
     private fun createAndBindEngine(): FlutterEngine {
@@ -101,8 +117,8 @@ class YolkerImeService : InputMethodService() {
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
         flutterEngine?.lifecycleChannel?.appIsResumed()
-        updateFlutterViewHeight()
-        flutterView?.requestApplyInsets()
+        inputContainer?.requestLayout()
+        inputContainer?.requestApplyInsets()
         channel?.invokeMethod("onShow", null)
     }
 
@@ -111,34 +127,8 @@ class YolkerImeService : InputMethodService() {
         super.onWindowHidden()
     }
 
-    override fun onComputeInsets(outInsets: Insets) {
-        super.onComputeInsets(outInsets)
-        val decor = window?.window?.decorView ?: return
-        val view = flutterView ?: return
-        if (decor.height <= 0 || view.height <= 0) return
-        val loc = IntArray(2)
-        view.getLocationInWindow(loc)
-        // Use the exact top edge of FlutterView so the host app's text field aligns flush with Yolker.
-        val top = loc[1].coerceIn(0, decor.height)
-        outInsets.contentTopInsets = top
-        outInsets.visibleTopInsets = top
-        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        outInsets.touchableRegion.set(0, top, decor.width, (loc[1] + view.height).coerceAtMost(decor.height))
-    }
-
     private fun computeDesiredViewHeightPx(): Int =
         (PlatformBridge.readKeyboardHeightDp(applicationContext) * resources.displayMetrics.density).toInt() + bottomInsetPx
-
-    private fun updateFlutterViewHeight() {
-        val view = flutterView ?: return
-        val target = computeDesiredViewHeightPx()
-        val lp = view.layoutParams ?: return
-        if (lp.height != target) {
-            lp.height = target
-            view.layoutParams = lp
-            view.requestLayout()
-        }
-    }
 
     /**
      * Stages bytes on the IO thread, then reads EditorInfo/InputConnection and
@@ -222,6 +212,7 @@ class YolkerImeService : InputMethodService() {
     override fun onDestroy() {
         flutterView?.detachFromFlutterEngine()
         flutterView = null
+        inputContainer = null
         channel?.setMethodCallHandler(null)
         channel = null
         flutterEngine?.destroy()
