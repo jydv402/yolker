@@ -9,8 +9,10 @@ import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicLong
 
 object PlatformBridge {
+    private val commitSeq = AtomicLong(0L)
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
     private const val WHATSAPP_MEDIA_DOC_ID = "primary:Android/media/com.whatsapp/WhatsApp/Media"
     private const val STICKERS_SUBFOLDER = "WhatsApp Stickers"
@@ -123,16 +125,32 @@ object PlatformBridge {
     }
 
     fun stageStickerToCache(context: Context, uriString: String): File? {
-        val dir = File(context.applicationContext.cacheDir, IME_CACHE_DIR).apply { mkdirs() }
-        val cutoff = System.currentTimeMillis() - CACHE_TTL_MS
-        dir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        val dir = prepareCacheDir(context)
         val hash = uriString.hashCode().toUInt().toString(16)
         val outFile = File(dir, "stk_$hash.webp")
         if (outFile.exists() && outFile.length() > 0L) {
             outFile.setLastModified(System.currentTimeMillis())
             return outFile
         }
-        return try {
+        return copyUriToFile(context, uriString, outFile)
+    }
+
+    /** Unique file per commit so receiving apps never collide on URI caches or in-flight reads. */
+    fun stageStickerForCommit(context: Context, uriString: String): File? {
+        val dir = prepareCacheDir(context)
+        val id = "${System.currentTimeMillis()}_${commitSeq.incrementAndGet()}"
+        return copyUriToFile(context, uriString, File(dir, "send_$id.webp"))
+    }
+
+    private fun prepareCacheDir(context: Context): File {
+        val dir = File(context.applicationContext.cacheDir, IME_CACHE_DIR).apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - CACHE_TTL_MS
+        dir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        return dir
+    }
+
+    private fun copyUriToFile(context: Context, uriString: String, outFile: File): File? =
+        try {
             val uri = Uri.parse(uriString)
             val bytes = context.applicationContext.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(outFile).use { output -> input.copyTo(output) }
@@ -145,7 +163,6 @@ object PlatformBridge {
             outFile.delete()
             null
         }
-    }
 
     fun isImeEnabled(context: Context): Boolean {
         val imm = context.getSystemService(InputMethodManager::class.java) ?: return false

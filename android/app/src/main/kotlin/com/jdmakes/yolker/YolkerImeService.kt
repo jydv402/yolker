@@ -50,7 +50,7 @@ class YolkerImeService : InputMethodService() {
                     }
                     "commitSticker" -> {
                         val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success("file_unavailable")
-                        runIo(result) { commitSticker(uri) }
+                        handleCommitSticker(uri, result)
                     }
                     "switchKeyboard" -> {
                         switchKeyboard()
@@ -77,6 +77,7 @@ class YolkerImeService : InputMethodService() {
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
         flutterEngine?.lifecycleChannel?.appIsResumed()
+        flutterView?.requestApplyInsets()
         channel?.invokeMethod("onShow", null)
     }
 
@@ -103,29 +104,62 @@ class YolkerImeService : InputMethodService() {
         outInsets.touchableRegion.set(0, top, decor.width, decorHeight)
     }
 
-    private fun commitSticker(uriString: String): String {
+    /**
+     * Stages bytes on the IO thread, then reads EditorInfo/InputConnection and
+     * invokes commitContent strictly on the main thread (matches Gboard / Android IME contract).
+     */
+    private fun handleCommitSticker(uriString: String, result: MethodChannel.Result) {
+        val targetMime = resolveTargetMime(currentInputEditorInfo)
+        if (targetMime == null) {
+            result.success("unsupported")
+            return
+        }
+        ioExecutor.execute {
+            val stagedFile = PlatformBridge.stageStickerForCommit(applicationContext, uriString)
+            mainHandler.post {
+                if (stagedFile == null) {
+                    result.success("file_unavailable")
+                    return@post
+                }
+                result.success(commitStagedFile(stagedFile))
+            }
+        }
+    }
+
+    private fun resolveTargetMime(editorInfo: EditorInfo?): String? {
+        editorInfo ?: return null
+        val mimes = EditorInfoCompat.getContentMimeTypes(editorInfo)
+        return when {
+            mimes.any { it.trim().equals(MIME_WA_STICKER, ignoreCase = true) } -> MIME_WA_STICKER
+            mimes.any { ClipDescription.compareMimeTypes(it.trim(), MIME_WEBP) } -> MIME_WEBP
+            else -> null
+        }
+    }
+
+    private fun commitStagedFile(stagedFile: java.io.File): String {
         val editorInfo = currentInputEditorInfo ?: return "unsupported"
         val ic = currentInputConnection ?: return "unsupported"
-        val mimes = EditorInfoCompat.getContentMimeTypes(editorInfo)
-        val targetMime = when {
-            mimes.any { it.equals(MIME_WA_STICKER, ignoreCase = true) } -> MIME_WA_STICKER
-            mimes.any { it.equals(MIME_WEBP, ignoreCase = true) || it == "image/*" } -> MIME_WEBP
-            else -> return "unsupported"
-        }
-        val stagedFile = PlatformBridge.stageStickerToCache(applicationContext, uriString)
-            ?: return "file_unavailable"
-        val contentUri = FileProvider.getUriForFile(applicationContext, "$packageName.fileprovider", stagedFile)
+        val activeMime = resolveTargetMime(editorInfo) ?: return "unsupported"
+        val contentUri = runCatching {
+            FileProvider.getUriForFile(applicationContext, "$packageName.fileprovider", stagedFile)
+        }.getOrNull() ?: return "file_unavailable"
         editorInfo.packageName?.let { host ->
             runCatching { grantUriPermission(host, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
-        val info = InputContentInfoCompat(contentUri, ClipDescription("Sticker", arrayOf(targetMime)), null)
-        val ok = InputConnectionCompat.commitContent(
-            ic,
-            editorInfo,
-            info,
-            InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+        val info = InputContentInfoCompat(
+            contentUri,
+            ClipDescription("Sticker", arrayOf(activeMime)),
             null,
         )
+        val ok = runCatching {
+            InputConnectionCompat.commitContent(
+                ic,
+                editorInfo,
+                info,
+                InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                null,
+            )
+        }.getOrDefault(false)
         return if (ok) "committed" else "rejected"
     }
 

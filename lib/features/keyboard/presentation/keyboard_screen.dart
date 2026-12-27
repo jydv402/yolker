@@ -181,6 +181,21 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
                                 ),
                               ),
                             ),
+                            TextButton(
+                              onPressed: () {
+                                fireHaptic(ref, haptics.select);
+                                ref
+                                    .read(keyboardProvider.notifier)
+                                    .switchKeyboard()
+                                    .ignore();
+                              },
+                              child: Text(
+                                'Switch',
+                                style: TextStyle(
+                                  color: colorScheme.onErrorContainer,
+                                ),
+                              ),
+                            ),
                             IconButton(
                               visualDensity: .compact,
                               onPressed: () => ref
