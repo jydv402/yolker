@@ -16,11 +16,9 @@ import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
-import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterTextureView
 import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
 
@@ -33,16 +31,7 @@ class YolkerImeService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        val loader = FlutterInjector.instance().flutterLoader()
-        if (!loader.initialized()) {
-            loader.startInitialization(applicationContext)
-            loader.ensureInitializationComplete(applicationContext, null)
-        }
-        val app = applicationContext as YolkerApplication
-        val engine = app.engineGroup.createAndRunEngine(
-            this,
-            DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "keyboardMain"),
-        )
+        val engine = (applicationContext as YolkerApplication).createEngine(this, "keyboardMain")
         flutterEngine = engine
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).also { ch ->
             ch.setMethodCallHandler { call, result ->

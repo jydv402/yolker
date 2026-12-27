@@ -3,10 +3,8 @@ package com.jdmakes.yolker
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
 
@@ -14,14 +12,8 @@ class MainActivity : FlutterActivity() {
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var pendingPickResult: MethodChannel.Result? = null
 
-    override fun provideFlutterEngine(context: Context): FlutterEngine {
-        val app = context.applicationContext as YolkerApplication
-        val bundlePath = FlutterInjector.instance().flutterLoader().findAppBundlePath()
-        return app.engineGroup.createAndRunEngine(
-            context,
-            DartExecutor.DartEntrypoint(bundlePath, "main"),
-        )
-    }
+    override fun provideFlutterEngine(context: Context): FlutterEngine =
+        (context.applicationContext as YolkerApplication).createEngine(context, "main")
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
