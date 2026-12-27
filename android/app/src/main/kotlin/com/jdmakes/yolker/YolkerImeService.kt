@@ -29,8 +29,17 @@ class YolkerImeService : InputMethodService() {
     private var flutterView: FlutterView? = null
     private var channel: MethodChannel? = null
 
-    override fun onCreate() {
-        super.onCreate()
+    override fun onCreateInputView(): View {
+        window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val engine = flutterEngine ?: createAndBindEngine()
+        val view = FlutterView(this, FlutterTextureView(this))
+        // Attach synchronously with engine creation so SettingsChannel sends font config before warm-up layout.
+        view.attachToFlutterEngine(engine)
+        flutterView = view
+        return view
+    }
+
+    private fun createAndBindEngine(): FlutterEngine {
         val engine = (applicationContext as YolkerApplication).createEngine(this, "keyboardMain")
         flutterEngine = engine
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).also { ch ->
@@ -64,14 +73,7 @@ class YolkerImeService : InputMethodService() {
                 }
             }
         }
-    }
-
-    override fun onCreateInputView(): View {
-        window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        val view = FlutterView(this, FlutterTextureView(this))
-        flutterEngine?.let { view.attachToFlutterEngine(it) }
-        flutterView = view
-        return view
+        return engine
     }
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {

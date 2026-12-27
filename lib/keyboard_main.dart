@@ -21,6 +21,17 @@ class _YolkerKeyboardApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildYolkerTheme(),
       color: const Color(0x00000000),
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        // shortcut: avoids Flutter 3.50 IME SystemTextScaler crash when
+        // SettingsChannel configId is -2147483648 on Android 14+ warm-up;
+        // remove once Flutter fixes the secondary-engine race.
+        final factor = View.of(context).platformDispatcher.textScaleFactor;
+        return MediaQuery(
+          data: media.copyWith(textScaler: .linear(factor)),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const KeyboardScreen(),
     );
   }
