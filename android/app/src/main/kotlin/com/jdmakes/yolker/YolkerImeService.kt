@@ -8,8 +8,10 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -114,12 +116,54 @@ class YolkerImeService : InputMethodService() {
         return engine
     }
 
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    override fun onConfigureWindow(
+        win: Window,
+        isFullscreen: Boolean,
+        isCandidatesOnly: Boolean,
+    ) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
+        // Keep the IME window wrapped to our measured height (never a full-screen overlay).
+        win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
         flutterEngine?.lifecycleChannel?.appIsResumed()
         inputContainer?.requestLayout()
         inputContainer?.requestApplyInsets()
+        window?.window?.decorView?.requestLayout()
         channel?.invokeMethod("onShow", null)
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val decor = window?.window?.decorView ?: return
+        val container = inputContainer ?: return
+        val decorHeight = decor.height
+        if (decorHeight <= 0) return
+
+        // AOSP LatinIME / FlorisBoard contract: use the measured container's Y position in the window
+        // so contentTopInsets accounts for any system IME nav bar below container too,
+        // telling host apps to resize (adjustResize / WindowInsets.Type.ime()).
+        val loc = IntArray(2)
+        container.getLocationInWindow(loc)
+        val contentTop = if (container.height > 0) {
+            loc[1].coerceIn(0, decorHeight)
+        } else {
+            (decorHeight - computeDesiredViewHeightPx()).coerceIn(0, decorHeight)
+        }
+
+        outInsets.contentTopInsets = contentTop
+        outInsets.visibleTopInsets = contentTop
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+
+        Log.d(
+            TAG,
+            "onComputeInsets decorH=$decorHeight containerH=${container.height} " +
+                "containerTop=${loc[1]} bottomInset=$bottomInsetPx contentTop=$contentTop",
+        )
     }
 
     override fun onWindowHidden() {
@@ -127,8 +171,20 @@ class YolkerImeService : InputMethodService() {
         super.onWindowHidden()
     }
 
-    private fun computeDesiredViewHeightPx(): Int =
-        (PlatformBridge.readKeyboardHeightDp(applicationContext) * resources.displayMetrics.density).toInt() + bottomInsetPx
+    private fun readNavBarBottomInset(view: View?): Int {
+        val insets = view?.rootWindowInsets ?: return bottomInsetPx
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+        } else {
+            @Suppress("DEPRECATION")
+            insets.systemWindowInsetBottom
+        }
+    }
+
+    private fun computeDesiredViewHeightPx(): Int {
+        bottomInsetPx = readNavBarBottomInset(inputContainer)
+        return (PlatformBridge.readKeyboardHeightDp(applicationContext) * resources.displayMetrics.density).toInt() + bottomInsetPx
+    }
 
     /**
      * Stages bytes on the IO thread, then reads EditorInfo/InputConnection and
@@ -222,6 +278,7 @@ class YolkerImeService : InputMethodService() {
     }
 
     private companion object {
+        const val TAG = "YolkerIME"
         const val CHANNEL = "com.jdmakes.yolker/ime"
         const val MIME_WA_STICKER = "image/webp.wasticker"
         const val MIME_WEBP = "image/webp"
