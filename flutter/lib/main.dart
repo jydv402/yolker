@@ -1,16 +1,30 @@
 import 'package:material_ui/material_ui.dart';
 
-void main() {
-  runApp(const MainApp());
+import 'package:yolker/bootstrap.dart';
+import 'package:yolker/features/stickers/presentation/stickers_screen.dart';
+import 'package:yolker/services/method_channel_native_gateway.dart';
+import 'package:yolker/theme/yolker_theme.dart';
+
+// Keep keyboardMain reachable for AOT compilation.
+export 'package:yolker/keyboard_main.dart' show keyboardMain;
+
+Future<void> main() async {
+  await bootstrap(
+    gateway: MethodChannelNativeGateway.app(),
+    child: const YolkerApp(),
+  );
 }
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+class YolkerApp extends StatelessWidget {
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(body: Center(child: Text('Hello World!'))),
+    return MaterialApp(
+      title: 'Yolker',
+      debugShowCheckedModeBanner: false,
+      theme: buildYolkerTheme(),
+      home: const StickersScreen(),
     );
   }
 }
