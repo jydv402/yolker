@@ -5,8 +5,7 @@ import 'package:yolker/features/keyboard/presentation/keyboard_screen.dart';
 import 'package:yolker/services/method_channel_native_gateway.dart';
 import 'package:yolker/theme/yolker_theme.dart';
 
-@pragma('vm:entry-point')
-Future<void> keyboardMain() async {
+Future<void> runKeyboardApp() async {
   await bootstrap(
     gateway: MethodChannelNativeGateway.ime(),
     child: const _YolkerKeyboardApp(),

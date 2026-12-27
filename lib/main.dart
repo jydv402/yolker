@@ -1,12 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-
 import 'package:yolker/bootstrap.dart';
 import 'package:yolker/features/stickers/presentation/stickers_screen.dart';
+import 'package:yolker/keyboard_main.dart';
 import 'package:yolker/services/method_channel_native_gateway.dart';
 import 'package:yolker/theme/yolker_theme.dart';
-
-// Keep keyboardMain reachable for AOT compilation.
-export 'package:yolker/keyboard_main.dart' show keyboardMain;
 
 Future<void> main() async {
   await bootstrap(
@@ -14,6 +11,11 @@ Future<void> main() async {
     child: const YolkerApp(),
   );
 }
+
+// Declared in the root library so DartEntrypoint("keyboardMain") resolves in
+// AOT release builds.
+@pragma('vm:entry-point')
+Future<void> keyboardMain() => runKeyboardApp();
 
 class YolkerApp extends StatelessWidget {
   const new({super.key});
