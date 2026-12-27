@@ -1,0 +1,179 @@
+package com.jdmakes.yolker
+
+import android.content.ClipDescription
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import androidx.core.content.FileProvider
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
+import io.flutter.FlutterInjector
+import io.flutter.embedding.android.FlutterTextureView
+import io.flutter.embedding.android.FlutterView
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.dart.DartExecutor
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
+
+class YolkerImeService : InputMethodService() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var flutterEngine: FlutterEngine? = null
+    private var flutterView: FlutterView? = null
+    private var channel: MethodChannel? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val loader = FlutterInjector.instance().flutterLoader()
+        if (!loader.initialized()) {
+            loader.startInitialization(applicationContext)
+            loader.ensureInitializationComplete(applicationContext, null)
+        }
+        val app = applicationContext as YolkerApplication
+        val engine = app.engineGroup.createAndRunEngine(
+            this,
+            DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "keyboardMain"),
+        )
+        flutterEngine = engine
+        channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasFolderAccess" -> {
+                        val treeUri = call.argument<String>("treeUri") ?: return@setMethodCallHandler result.success(false)
+                        runIo(result) { PlatformBridge.hasFolderAccess(applicationContext, treeUri) }
+                    }
+                    "listStickers" -> {
+                        val treeUri = call.argument<String>("treeUri") ?: return@setMethodCallHandler result.success(emptyList<Map<String, Any>>())
+                        runIo(result) { PlatformBridge.listStickers(applicationContext, treeUri) }
+                    }
+                    "stageSticker" -> {
+                        val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success(null)
+                        runIo(result) { PlatformBridge.stageStickerToCache(applicationContext, uri)?.absolutePath }
+                    }
+                    "commitSticker" -> {
+                        val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success("file_unavailable")
+                        runIo(result) { commitSticker(uri) }
+                    }
+                    "switchKeyboard" -> {
+                        switchKeyboard()
+                        result.success(null)
+                    }
+                    "openApp" -> {
+                        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+
+    override fun onCreateInputView(): View {
+        window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val view = FlutterView(this, FlutterTextureView(this))
+        flutterEngine?.let { view.attachToFlutterEngine(it) }
+        flutterView = view
+        return view
+    }
+
+    override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(editorInfo, restarting)
+        flutterEngine?.lifecycleChannel?.appIsResumed()
+        channel?.invokeMethod("onShow", null)
+    }
+
+    override fun onWindowHidden() {
+        flutterEngine?.lifecycleChannel?.appIsPaused()
+        super.onWindowHidden()
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val decor = window?.window?.decorView ?: return
+        val decorHeight = decor.height
+        if (decorHeight <= 0) return
+        val navInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            decor.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+        } else {
+            0
+        }
+        val heightPx = (PlatformBridge.readKeyboardHeightDp(applicationContext) * resources.displayMetrics.density).toInt() + navInset
+        val top = (decorHeight - heightPx).coerceAtLeast(0)
+        outInsets.contentTopInsets = top
+        outInsets.visibleTopInsets = top
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(0, top, decor.width, decorHeight)
+    }
+
+    private fun commitSticker(uriString: String): String {
+        val editorInfo = currentInputEditorInfo ?: return "unsupported"
+        val ic = currentInputConnection ?: return "unsupported"
+        val mimes = EditorInfoCompat.getContentMimeTypes(editorInfo)
+        val targetMime = when {
+            mimes.any { it.equals(MIME_WA_STICKER, ignoreCase = true) } -> MIME_WA_STICKER
+            mimes.any { it.equals(MIME_WEBP, ignoreCase = true) || it == "image/*" } -> MIME_WEBP
+            else -> return "unsupported"
+        }
+        val stagedFile = PlatformBridge.stageStickerToCache(applicationContext, uriString)
+            ?: return "file_unavailable"
+        val contentUri = FileProvider.getUriForFile(applicationContext, "$packageName.fileprovider", stagedFile)
+        editorInfo.packageName?.let { host ->
+            runCatching { grantUriPermission(host, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        val info = InputContentInfoCompat(contentUri, ClipDescription("Sticker", arrayOf(targetMime)), null)
+        val ok = InputConnectionCompat.commitContent(
+            ic,
+            editorInfo,
+            info,
+            InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+            null,
+        )
+        return if (ok) "committed" else "rejected"
+    }
+
+    private fun switchKeyboard() {
+        val imm = getSystemService(InputMethodManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (!switchToPreviousInputMethod()) imm.showInputMethodPicker()
+        } else {
+            imm.showInputMethodPicker()
+        }
+    }
+
+    private fun runIo(result: MethodChannel.Result, block: () -> Any?) {
+        ioExecutor.execute {
+            try {
+                val value = block()
+                mainHandler.post { result.success(value) }
+            } catch (t: Throwable) {
+                mainHandler.post { result.error("io_error", t.message, null) }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        flutterView?.detachFromFlutterEngine()
+        flutterView = null
+        channel?.setMethodCallHandler(null)
+        channel = null
+        flutterEngine?.destroy()
+        flutterEngine = null
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val CHANNEL = "com.jdmakes.yolker/ime"
+        const val MIME_WA_STICKER = "image/webp.wasticker"
+        const val MIME_WEBP = "image/webp"
+    }
+}
