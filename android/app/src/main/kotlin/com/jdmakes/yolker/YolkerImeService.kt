@@ -8,10 +8,13 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
@@ -28,11 +31,30 @@ class YolkerImeService : InputMethodService() {
     private var flutterEngine: FlutterEngine? = null
     private var flutterView: FlutterView? = null
     private var channel: MethodChannel? = null
+    private var bottomInsetPx: Int = 0
 
     override fun onCreateInputView(): View {
         window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val engine = flutterEngine ?: createAndBindEngine()
         val view = FlutterView(this, FlutterTextureView(this))
+        view.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            computeDesiredViewHeightPx(),
+            Gravity.BOTTOM,
+        )
+        view.setOnApplyWindowInsetsListener { _, insets ->
+            val nextBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom
+            }
+            if (nextBottom != bottomInsetPx) {
+                bottomInsetPx = nextBottom
+                updateFlutterViewHeight()
+            }
+            insets
+        }
         // Attach synchronously with engine creation so SettingsChannel sends font config before warm-up layout.
         view.attachToFlutterEngine(engine)
         flutterView = view
@@ -79,6 +101,7 @@ class YolkerImeService : InputMethodService() {
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
         flutterEngine?.lifecycleChannel?.appIsResumed()
+        updateFlutterViewHeight()
         flutterView?.requestApplyInsets()
         channel?.invokeMethod("onShow", null)
     }
@@ -91,19 +114,30 @@ class YolkerImeService : InputMethodService() {
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         val decor = window?.window?.decorView ?: return
-        val decorHeight = decor.height
-        if (decorHeight <= 0) return
-        val navInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            decor.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
-        } else {
-            0
-        }
-        val heightPx = (PlatformBridge.readKeyboardHeightDp(applicationContext) * resources.displayMetrics.density).toInt() + navInset
-        val top = (decorHeight - heightPx).coerceAtLeast(0)
+        val view = flutterView ?: return
+        if (decor.height <= 0 || view.height <= 0) return
+        val loc = IntArray(2)
+        view.getLocationInWindow(loc)
+        // Use the exact top edge of FlutterView so the host app's text field aligns flush with Yolker.
+        val top = loc[1].coerceIn(0, decor.height)
         outInsets.contentTopInsets = top
         outInsets.visibleTopInsets = top
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        outInsets.touchableRegion.set(0, top, decor.width, decorHeight)
+        outInsets.touchableRegion.set(0, top, decor.width, (loc[1] + view.height).coerceAtMost(decor.height))
+    }
+
+    private fun computeDesiredViewHeightPx(): Int =
+        (PlatformBridge.readKeyboardHeightDp(applicationContext) * resources.displayMetrics.density).toInt() + bottomInsetPx
+
+    private fun updateFlutterViewHeight() {
+        val view = flutterView ?: return
+        val target = computeDesiredViewHeightPx()
+        val lp = view.layoutParams ?: return
+        if (lp.height != target) {
+            lp.height = target
+            view.layoutParams = lp
+            view.requestLayout()
+        }
     }
 
     /**
