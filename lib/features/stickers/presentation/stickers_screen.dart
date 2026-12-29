@@ -1,13 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-
 import 'package:yolker/core/sticker.dart';
 import 'package:yolker/features/settings/presentation/settings_notifier.dart';
 import 'package:yolker/features/settings/presentation/widgets/controls_bar.dart';
 import 'package:yolker/features/stickers/presentation/stickers_notifier.dart';
-import 'package:yolker/features/stickers/presentation/widgets/sticker_preview_dialog.dart';
+import 'package:yolker/features/stickers/presentation/widgets/sticker_preview_sheet.dart';
 import 'package:yolker/theme/haptic_theme.dart';
-import 'package:yolker/theme/motion_tokens.dart';
 import 'package:yolker/theme/motion_widgets.dart';
 import 'package:yolker/widgets/sticker_tile.dart';
 
@@ -44,20 +42,12 @@ class _StickersScreenState extends ConsumerState<StickersScreen> {
   }
 
   void _openPreview(Sticker sticker) {
-    final duration = MotionTokens.resolve(context, MotionTokens.short);
-    showGeneralDialog<void>(
+    showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss preview',
-      transitionDuration: duration,
-      pageBuilder: (_, _, _) => StickerPreviewDialog(sticker: sticker),
-      transitionBuilder: (_, animation, _, child) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.97, end: 1).animate(animation),
-          child: child,
-        ),
-      ),
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => StickerPreviewSheet(sticker: sticker),
     ).ignore();
   }
 

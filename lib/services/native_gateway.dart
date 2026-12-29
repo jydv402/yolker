@@ -7,6 +7,7 @@ abstract interface class NativeGateway {
   Future<Result<bool, AppFailure>> hasFolderAccess(String treeUri);
   Future<Result<List<Sticker>, AppFailure>> listStickers(String treeUri);
   Future<Result<String, AppFailure>> stageSticker(String uri);
+  Future<void> prewarmSticker(String uri);
   Future<Result<bool, AppFailure>> checkImeEnabled();
   Future<void> openImeSettings();
   Future<void> showImePicker();

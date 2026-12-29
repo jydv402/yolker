@@ -180,6 +180,8 @@ class KeyboardNotifier extends _$KeyboardNotifier {
       clearErrorMessage: true,
       lastCommitOutcome: .idle,
     );
+    // Start normalizing while the user looks at the preview pane.
+    ref.read(nativeGatewayProvider).prewarmSticker(sticker.uri).ignore();
   }
 
   void cancelPreview() {

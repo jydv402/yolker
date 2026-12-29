@@ -109,6 +109,10 @@ final class MethodChannelNativeGateway implements NativeGateway {
   }
 
   @override
+  Future<void> prewarmSticker(String uri) =>
+      _channel.invokeMethod<void>('prewarmSticker', {'uri': uri});
+
+  @override
   Future<Result<bool, AppFailure>> checkImeEnabled() async {
     try {
       final value = await _channel.invokeMethod<bool>('isImeEnabled');

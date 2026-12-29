@@ -97,6 +97,11 @@ class YolkerImeService : InputMethodService() {
                         val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success(null)
                         runIo(result) { PlatformBridge.stageStickerToCache(applicationContext, uri)?.absolutePath }
                     }
+                    "prewarmSticker" -> {
+                        val uri = call.argument<String>("uri")
+                        if (uri != null) StickerNormalizer.prewarm(applicationContext, uri)
+                        result.success(null)
+                    }
                     "commitSticker" -> {
                         val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success("file_unavailable")
                         handleCommitSticker(uri, result)
@@ -198,12 +203,17 @@ class YolkerImeService : InputMethodService() {
         }
         ioExecutor.execute {
             val stagedFile = PlatformBridge.stageStickerForCommit(applicationContext, uriString)
+            val finalFile = if (stagedFile != null && targetMime == MIME_WA_STICKER) {
+                StickerNormalizer.getOrNormalizeForCommit(applicationContext, uriString, stagedFile)
+            } else {
+                stagedFile
+            }
             mainHandler.post {
-                if (stagedFile == null) {
+                if (finalFile == null) {
                     result.success("file_unavailable")
                     return@post
                 }
-                result.success(commitStagedFile(stagedFile))
+                result.success(commitStagedFile(finalFile))
             }
         }
     }
