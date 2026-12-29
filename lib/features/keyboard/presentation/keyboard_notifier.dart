@@ -1,13 +1,23 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:yolker/app_providers.dart';
 import 'package:yolker/core/keyboard_height.dart';
 import 'package:yolker/core/result.dart';
 import 'package:yolker/core/sticker.dart';
+import 'package:yolker/core/webp_metadata_parser.dart';
 
 part 'keyboard_notifier.g.dart';
 
 enum CommitOutcome { idle, committed, rejected }
+
+enum CommittingMode { none, sticker, gif }
+
+Future<bool> _readIsAnimatedWebp(String path) async {
+  final bytes = await File(path).readAsBytes();
+  return WebpMetadataParser.parse(bytes).isAnimated;
+}
 
 @immutable
 class KeyboardState {
@@ -17,7 +27,9 @@ class KeyboardState {
     required this.keyboardHeightDp,
     this.isScanning = false,
     this.selectedSticker,
-    this.isCommitting = false,
+    this.isSelectedAnimated = false,
+    this.hostSupportsGif = false,
+    this.committingMode = .none,
     this.errorMessage,
     this.rejectCount = 0,
     this.lastCommitOutcome = .idle,
@@ -28,10 +40,14 @@ class KeyboardState {
   final int keyboardHeightDp;
   final bool isScanning;
   final Sticker? selectedSticker;
-  final bool isCommitting;
+  final bool isSelectedAnimated;
+  final bool hostSupportsGif;
+  final CommittingMode committingMode;
   final String? errorMessage;
   final int rejectCount;
   final CommitOutcome lastCommitOutcome;
+
+  bool get isCommitting => committingMode != .none;
 
   KeyboardState copyWith({
     bool? hasFolderAccess,
@@ -40,7 +56,9 @@ class KeyboardState {
     bool? isScanning,
     Sticker? selectedSticker,
     bool clearSelectedSticker = false,
-    bool? isCommitting,
+    bool? isSelectedAnimated,
+    bool? hostSupportsGif,
+    CommittingMode? committingMode,
     String? errorMessage,
     bool clearErrorMessage = false,
     int? rejectCount,
@@ -53,7 +71,11 @@ class KeyboardState {
     selectedSticker: clearSelectedSticker
         ? null
         : (selectedSticker ?? this.selectedSticker),
-    isCommitting: isCommitting ?? this.isCommitting,
+    isSelectedAnimated:
+        !clearSelectedSticker &&
+        (isSelectedAnimated ?? this.isSelectedAnimated),
+    hostSupportsGif: hostSupportsGif ?? this.hostSupportsGif,
+    committingMode: committingMode ?? this.committingMode,
     errorMessage: clearErrorMessage
         ? null
         : (errorMessage ?? this.errorMessage),
@@ -69,7 +91,9 @@ class KeyboardState {
           other.keyboardHeightDp == keyboardHeightDp &&
           other.isScanning == isScanning &&
           other.selectedSticker == selectedSticker &&
-          other.isCommitting == isCommitting &&
+          other.isSelectedAnimated == isSelectedAnimated &&
+          other.hostSupportsGif == hostSupportsGif &&
+          other.committingMode == committingMode &&
           other.errorMessage == errorMessage &&
           other.rejectCount == rejectCount &&
           other.lastCommitOutcome == lastCommitOutcome &&
@@ -82,7 +106,9 @@ class KeyboardState {
     keyboardHeightDp,
     isScanning,
     selectedSticker,
-    isCommitting,
+    isSelectedAnimated,
+    hostSupportsGif,
+    committingMode,
     errorMessage,
     rejectCount,
     lastCommitOutcome,
@@ -96,7 +122,10 @@ class KeyboardNotifier extends _$KeyboardNotifier {
   KeyboardState build() {
     final gateway = ref.watch(nativeGatewayProvider);
     final prefs = ref.watch(prefsRepositoryProvider);
-    gateway.setOnShowHandler(onKeyboardShown);
+    gateway.setOnShowHandler(
+      ({required supportsGif}) =>
+          onKeyboardShown(supportsGif: supportsGif).ignore(),
+    );
     ref.onDispose(() => gateway.setOnShowHandler(null));
 
     Future.microtask(refresh).ignore();
@@ -108,15 +137,16 @@ class KeyboardNotifier extends _$KeyboardNotifier {
     );
   }
 
-  Future<void> onKeyboardShown() async {
+  Future<void> onKeyboardShown({required bool supportsGif}) async {
     await ref.read(prefsRepositoryProvider).reload();
     if (!ref.mounted) return;
     ref.invalidate(isHapticsEnabledProvider);
     state = state.copyWith(
       keyboardHeightDp: ref.read(prefsRepositoryProvider).keyboardHeightDp,
+      hostSupportsGif: supportsGif,
       clearSelectedSticker: true,
       clearErrorMessage: true,
-      isCommitting: false,
+      committingMode: .none,
       lastCommitOutcome: .idle,
     );
     await refresh();
@@ -128,6 +158,9 @@ class KeyboardNotifier extends _$KeyboardNotifier {
     await prefs.reload();
     if (!ref.mounted) return;
 
+    final supportsGif = await gateway.checkSupportsGif();
+    if (!ref.mounted) return;
+
     final heightDp = prefs.keyboardHeightDp;
     final treeUri = prefs.mediaTreeUri;
     if (treeUri == null || treeUri.isEmpty) {
@@ -135,12 +168,17 @@ class KeyboardNotifier extends _$KeyboardNotifier {
         hasFolderAccess: false,
         stickers: const [],
         keyboardHeightDp: heightDp,
+        hostSupportsGif: supportsGif,
         isScanning: false,
       );
       return;
     }
 
-    state = state.copyWith(keyboardHeightDp: heightDp, isScanning: true);
+    state = state.copyWith(
+      keyboardHeightDp: heightDp,
+      hostSupportsGif: supportsGif,
+      isScanning: true,
+    );
     final accessResult = await gateway.hasFolderAccess(treeUri);
     if (!ref.mounted) return;
     final hasAccess = switch (accessResult) {
@@ -177,18 +215,34 @@ class KeyboardNotifier extends _$KeyboardNotifier {
   void selectSticker(Sticker sticker) {
     state = state.copyWith(
       selectedSticker: sticker,
+      isSelectedAnimated: false,
       clearErrorMessage: true,
       lastCommitOutcome: .idle,
     );
+    final gateway = ref.read(nativeGatewayProvider);
     // Start normalizing while the user looks at the preview pane.
-    ref.read(nativeGatewayProvider).prewarmSticker(sticker.uri).ignore();
+    gateway.prewarmSticker(sticker.uri).ignore();
+    _inspectAnimated(sticker.uri).ignore();
+  }
+
+  Future<void> _inspectAnimated(String uri) async {
+    final staged = await ref.read(nativeGatewayProvider).stageSticker(uri);
+    if (!ref.mounted || state.selectedSticker?.uri != uri) return;
+    switch (staged) {
+      case Ok(:final value):
+        final isAnimated = await compute(_readIsAnimatedWebp, value);
+        if (!ref.mounted || state.selectedSticker?.uri != uri) return;
+        state = state.copyWith(isSelectedAnimated: isAnimated);
+      case Err():
+        break;
+    }
   }
 
   void cancelPreview() {
     state = state.copyWith(
       clearSelectedSticker: true,
       clearErrorMessage: true,
-      isCommitting: false,
+      committingMode: .none,
       lastCommitOutcome: .idle,
     );
   }
@@ -197,33 +251,38 @@ class KeyboardNotifier extends _$KeyboardNotifier {
     state = state.copyWith(clearErrorMessage: true);
   }
 
-  Future<CommitOutcome> commitSelected() async {
+  Future<CommitOutcome> commitSelected() => _runCommit(asGif: false);
+
+  Future<CommitOutcome> commitSelectedAsGif() => _runCommit(asGif: true);
+
+  Future<CommitOutcome> _runCommit({required bool asGif}) async {
     final sticker = state.selectedSticker;
     if (sticker == null || state.isCommitting) return .idle;
 
     // Immediate same-frame committing acknowledgment.
     state = state.copyWith(
-      isCommitting: true,
+      committingMode: asGif ? .gif : .sticker,
       clearErrorMessage: true,
       lastCommitOutcome: .idle,
     );
 
-    final result = await ref
-        .read(nativeGatewayProvider)
-        .commitSticker(sticker.uri);
+    final gateway = ref.read(nativeGatewayProvider);
+    final result = asGif
+        ? await gateway.commitStickerAsGif(sticker.uri)
+        : await gateway.commitSticker(sticker.uri);
     if (!ref.mounted) return .idle;
 
     switch (result) {
       case Ok():
         state = state.copyWith(
-          isCommitting: false,
+          committingMode: .none,
           clearSelectedSticker: true,
           lastCommitOutcome: .committed,
         );
         return .committed;
       case Err(:final failure):
         state = state.copyWith(
-          isCommitting: false,
+          committingMode: .none,
           errorMessage: failure.userMessage,
           rejectCount: state.rejectCount + 1,
           lastCommitOutcome: .rejected,

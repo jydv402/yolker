@@ -21,13 +21,17 @@ final class MethodChannelNativeGateway implements NativeGateway {
   final Map<String, String> _stagedPathsByUri = {};
 
   @override
-  void setOnShowHandler(void Function()? onShow) {
+  void setOnShowHandler(void Function({required bool supportsGif})? onShow) {
     if (onShow == null) {
       _channel.setMethodCallHandler(null);
       return;
     }
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'onShow') onShow();
+      if (call.method == 'onShow') {
+        final args = call.arguments;
+        final supportsGif = args is Map && args['supportsGif'] == true;
+        onShow(supportsGif: supportsGif);
+      }
     });
   }
 
@@ -130,11 +134,26 @@ final class MethodChannelNativeGateway implements NativeGateway {
   Future<void> showImePicker() => _channel.invokeMethod<void>('showImePicker');
 
   @override
-  Future<Result<void, AppFailure>> commitSticker(String uri) async {
+  Future<bool> checkSupportsGif() async {
     try {
-      final outcome = await _channel.invokeMethod<String>('commitSticker', {
-        'uri': uri,
-      });
+      final value = await _channel.invokeMethod<bool>('supportsGif');
+      return value ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
+  Future<Result<void, AppFailure>> commitSticker(String uri) =>
+      _commit('commitSticker', uri);
+
+  @override
+  Future<Result<void, AppFailure>> commitStickerAsGif(String uri) =>
+      _commit('commitStickerAsGif', uri);
+
+  Future<Result<void, AppFailure>> _commit(String method, String uri) async {
+    try {
+      final outcome = await _channel.invokeMethod<String>(method, {'uri': uri});
       return switch (outcome) {
         'committed' => const Ok(null),
         'unsupported' => const Err(UnsupportedFieldFailure()),

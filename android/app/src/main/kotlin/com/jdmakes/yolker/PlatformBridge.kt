@@ -136,10 +136,10 @@ object PlatformBridge {
     }
 
     /** Unique file per commit so receiving apps never collide on URI caches or in-flight reads. */
-    fun stageStickerForCommit(context: Context, uriString: String): File? {
+    fun stageStickerForCommit(context: Context, uriString: String, ext: String = "webp"): File? {
         val dir = prepareCacheDir(context)
         val id = "${System.currentTimeMillis()}_${commitSeq.incrementAndGet()}"
-        return copyUriToFile(context, uriString, File(dir, "send_$id.webp"))
+        return copyUriToFile(context, uriString, File(dir, "send_$id.$ext"))
     }
 
     private fun prepareCacheDir(context: Context): File {

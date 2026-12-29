@@ -102,9 +102,16 @@ class YolkerImeService : InputMethodService() {
                         if (uri != null) StickerNormalizer.prewarm(applicationContext, uri)
                         result.success(null)
                     }
+                    "supportsGif" -> {
+                        result.success(supportsGifMime(currentInputEditorInfo))
+                    }
                     "commitSticker" -> {
                         val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success("file_unavailable")
                         handleCommitSticker(uri, result)
+                    }
+                    "commitStickerAsGif" -> {
+                        val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success("file_unavailable")
+                        handleCommitGif(uri, result)
                     }
                     "switchKeyboard" -> {
                         switchKeyboard()
@@ -139,7 +146,7 @@ class YolkerImeService : InputMethodService() {
         inputContainer?.requestLayout()
         inputContainer?.requestApplyInsets()
         window?.window?.decorView?.requestLayout()
-        channel?.invokeMethod("onShow", null)
+        channel?.invokeMethod("onShow", mapOf("supportsGif" to supportsGifMime(editorInfo)))
     }
 
     override fun onComputeInsets(outInsets: Insets) {
@@ -218,6 +225,32 @@ class YolkerImeService : InputMethodService() {
         }
     }
 
+    private fun supportsGifMime(editorInfo: EditorInfo?): Boolean {
+        editorInfo ?: return false
+        return EditorInfoCompat.getContentMimeTypes(editorInfo)
+            .any { ClipDescription.compareMimeTypes(it.trim(), MIME_GIF) }
+    }
+
+    private fun handleCommitGif(uriString: String, result: MethodChannel.Result) {
+        if (!supportsGifMime(currentInputEditorInfo)) {
+            result.success("unsupported")
+            return
+        }
+        ioExecutor.execute {
+            val stagedWebp = PlatformBridge.stageStickerForCommit(applicationContext, uriString)
+            val gifFile = stagedWebp?.let {
+                StickerNormalizer.convertToGifForCommit(applicationContext, uriString, it)
+            }
+            mainHandler.post {
+                if (gifFile == null) {
+                    result.success("file_unavailable")
+                    return@post
+                }
+                result.success(commitFileWithMime(gifFile, MIME_GIF, "Sticker GIF"))
+            }
+        }
+    }
+
     private fun resolveTargetMime(editorInfo: EditorInfo?): String? {
         editorInfo ?: return null
         val mimes = EditorInfoCompat.getContentMimeTypes(editorInfo)
@@ -229,18 +262,26 @@ class YolkerImeService : InputMethodService() {
     }
 
     private fun commitStagedFile(stagedFile: java.io.File): String {
+        val activeMime = resolveTargetMime(currentInputEditorInfo) ?: return "unsupported"
+        return commitFileWithMime(stagedFile, activeMime, "Sticker")
+    }
+
+    private fun commitFileWithMime(
+        file: java.io.File,
+        mimeType: String,
+        label: String,
+    ): String {
         val editorInfo = currentInputEditorInfo ?: return "unsupported"
         val ic = currentInputConnection ?: return "unsupported"
-        val activeMime = resolveTargetMime(editorInfo) ?: return "unsupported"
         val contentUri = runCatching {
-            FileProvider.getUriForFile(applicationContext, "$packageName.fileprovider", stagedFile)
+            FileProvider.getUriForFile(applicationContext, "$packageName.fileprovider", file)
         }.getOrNull() ?: return "file_unavailable"
         editorInfo.packageName?.let { host ->
             runCatching { grantUriPermission(host, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
         val info = InputContentInfoCompat(
             contentUri,
-            ClipDescription("Sticker", arrayOf(activeMime)),
+            ClipDescription(label, arrayOf(mimeType)),
             null,
         )
         val ok = runCatching {
@@ -292,5 +333,6 @@ class YolkerImeService : InputMethodService() {
         const val CHANNEL = "com.jdmakes.yolker/ime"
         const val MIME_WA_STICKER = "image/webp.wasticker"
         const val MIME_WEBP = "image/webp"
+        const val MIME_GIF = "image/gif"
     }
 }

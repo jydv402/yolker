@@ -101,3 +101,93 @@ class _RejectShakeState extends State<RejectShake>
         Transform.translate(offset: Offset(_offsetX.value, 0), child: child),
   );
 }
+
+/// M3 Expressive icon-only button that morphs from a circular pill to a
+/// rounded square on press, honoring reduced motion.
+class ExpressiveMorphIconButton extends StatefulWidget {
+  const new({
+    required this.icon,
+    required this.tooltip,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.onTap,
+    super.key,
+    this.isBusy = false,
+    this.isEnabled = true,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final VoidCallback? onTap;
+  final bool isBusy;
+  final bool isEnabled;
+
+  @override
+  State<ExpressiveMorphIconButton> createState() =>
+      _ExpressiveMorphIconButtonState();
+}
+
+class _ExpressiveMorphIconButtonState extends State<ExpressiveMorphIconButton> {
+  bool _isPressed = false;
+
+  void _setPressed(bool value) {
+    if (_isPressed == value) return;
+    setState(() => _isPressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.isEnabled && !widget.isBusy && widget.onTap != null;
+    final duration = MotionTokens.resolve(context, MotionTokens.shortest);
+    final radius = _isPressed ? 12.0 : 28.0;
+    final bg = active
+        ? widget.backgroundColor
+        : widget.backgroundColor.withValues(alpha: 0.45);
+
+    return Semantics(
+      button: true,
+      enabled: active,
+      label: widget.tooltip,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: GestureDetector(
+          behavior: .opaque,
+          onTapDown: active ? (_) => _setPressed(true) : null,
+          onTapUp: active ? (_) => _setPressed(false) : null,
+          onTapCancel: active ? () => _setPressed(false) : null,
+          onTap: active ? widget.onTap : null,
+          child: AnimatedContainer(
+            duration: duration,
+            curve: MotionTokens.standard,
+            height: 52,
+            width: .infinity,
+            transform: .diagonal3Values(
+              _isPressed ? 0.985 : 1,
+              _isPressed ? 0.96 : 1,
+              1,
+            ),
+            transformAlignment: .center,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: .all(.circular(radius)),
+            ),
+            child: Center(
+              child: widget.isBusy
+                  ? SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: widget.foregroundColor,
+                      ),
+                    )
+                  : Icon(widget.icon, color: widget.foregroundColor, size: 24),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

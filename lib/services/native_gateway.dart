@@ -11,8 +11,10 @@ abstract interface class NativeGateway {
   Future<Result<bool, AppFailure>> checkImeEnabled();
   Future<void> openImeSettings();
   Future<void> showImePicker();
+  Future<bool> checkSupportsGif();
   Future<Result<void, AppFailure>> commitSticker(String uri);
+  Future<Result<void, AppFailure>> commitStickerAsGif(String uri);
   Future<void> switchKeyboard();
   Future<void> openApp();
-  void setOnShowHandler(void Function()? onShow);
+  void setOnShowHandler(void Function({required bool supportsGif})? onShow);
 }

@@ -275,7 +275,312 @@ bool EncodeStatic(const std::vector<uint8_t>& rgba, float quality, std::vector<u
     return ok && !out_bytes->empty();
 }
 
+// --- Minimal GIF89a encoder (6x7x6 palette + index 255 transparent, NETSCAPE2.0 loop) ---
+
+struct GifBitWriter {
+    std::vector<uint8_t> block;
+    std::vector<uint8_t>* out;
+    uint32_t bit_buf = 0;
+    int bit_count = 0;
+
+    explicit GifBitWriter(std::vector<uint8_t>* dst) : out(dst) { block.reserve(255); }
+
+    void EmitByte(uint8_t b) {
+        block.push_back(b);
+        if (block.size() == 255) FlushBlock();
+    }
+
+    void WriteBits(uint32_t code, int num_bits) {
+        bit_buf |= (code << bit_count);
+        bit_count += num_bits;
+        while (bit_count >= 8) {
+            EmitByte(static_cast<uint8_t>(bit_buf & 0xFF));
+            bit_buf >>= 8;
+            bit_count -= 8;
+        }
+    }
+
+    void FlushBlock() {
+        if (block.empty()) return;
+        out->push_back(static_cast<uint8_t>(block.size()));
+        out->insert(out->end(), block.begin(), block.end());
+        block.clear();
+    }
+
+    void Finish() {
+        if (bit_count > 0) EmitByte(static_cast<uint8_t>(bit_buf & 0xFF));
+        FlushBlock();
+        out->push_back(0x00);  // Block terminator.
+    }
+};
+
+void WriteLe16(std::vector<uint8_t>* out, uint16_t v) {
+    out->push_back(static_cast<uint8_t>(v & 0xFF));
+    out->push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+}
+
+void WriteGifLzw(const std::vector<uint8_t>& indices, std::vector<uint8_t>* out) {
+    constexpr int kMinCodeSize = 8;
+    constexpr int kClearCode = 256;
+    constexpr int kEoiCode = 257;
+    constexpr int kMaxCodes = 4096;
+
+    out->push_back(kMinCodeSize);
+    GifBitWriter bw(out);
+
+    // Hash table mapping (prefix << 8 | k) -> code.
+    constexpr int kHashSize = 8192;
+    std::vector<int32_t> keys(kHashSize, -1);
+    std::vector<int16_t> codes(kHashSize, 0);
+
+    auto reset_dict = [&]() {
+        std::fill(keys.begin(), keys.end(), -1);
+    };
+
+    int code_size = kMinCodeSize + 1;
+    int next_code = kEoiCode + 1;
+    reset_dict();
+    bw.WriteBits(kClearCode, code_size);
+
+    if (indices.empty()) {
+        bw.WriteBits(kEoiCode, code_size);
+        bw.Finish();
+        return;
+    }
+
+    int prefix = indices[0];
+    for (size_t i = 1; i < indices.size(); ++i) {
+        const int k = indices[i];
+        const int32_t key = (prefix << 8) | k;
+        int slot = ((key * 2654435761u) >> 19) & (kHashSize - 1);
+        bool found = false;
+        while (keys[slot] != -1) {
+            if (keys[slot] == key) {
+                prefix = codes[slot];
+                found = true;
+                break;
+            }
+            slot = (slot + 1) & (kHashSize - 1);
+        }
+        if (found) continue;
+
+        bw.WriteBits(static_cast<uint32_t>(prefix), code_size);
+        if (next_code < kMaxCodes) {
+            keys[slot] = key;
+            codes[slot] = static_cast<int16_t>(next_code);
+            if (next_code == (1 << code_size) && code_size < 12) {
+                ++code_size;
+            }
+            ++next_code;
+        } else {
+            bw.WriteBits(kClearCode, code_size);
+            reset_dict();
+            code_size = kMinCodeSize + 1;
+            next_code = kEoiCode + 1;
+        }
+        prefix = k;
+    }
+    bw.WriteBits(static_cast<uint32_t>(prefix), code_size);
+    bw.WriteBits(kEoiCode, code_size);
+    bw.Finish();
+}
+
+// Uniform 6x7x6 RGB palette (252 colors) + index 255 transparent; 2x2 Bayer dither.
+std::vector<uint8_t> QuantizeFrameToGifIndices(const uint8_t* rgba, int w, int h) {
+    static constexpr int kBayer[4] = {-12, 4, 12, -4};
+    std::vector<uint8_t> idx(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y) {
+        const int by = (y & 1) << 1;
+        for (int x = 0; x < w; ++x) {
+            const uint8_t* p = rgba + (static_cast<size_t>(y) * w + x) * 4;
+            if (p[3] < 128) {
+                idx[static_cast<size_t>(y) * w + x] = 255;
+                continue;
+            }
+            const int d = kBayer[by | (x & 1)];
+            const int r = std::clamp(p[0] + d, 0, 255) * 5 / 255;
+            const int g = std::clamp(p[1] + d, 0, 255) * 6 / 255;
+            const int b = std::clamp(p[2] + d, 0, 255) * 5 / 255;
+            idx[static_cast<size_t>(y) * w + x] = static_cast<uint8_t>((r * 7 + g) * 6 + b);
+        }
+    }
+    return idx;
+}
+
+std::vector<uint8_t> DownscaleIfLarger(const uint8_t* src, int src_w, int src_h, int dst_w, int dst_h) {
+    if (src_w == dst_w && src_h == dst_h) {
+        return std::vector<uint8_t>(src, src + static_cast<size_t>(src_w) * src_h * 4);
+    }
+    std::vector<uint8_t> dst(static_cast<size_t>(dst_w) * dst_h * 4);
+    for (int y = 0; y < dst_h; ++y) {
+        const int sy = std::min(y * src_h / dst_h, src_h - 1);
+        for (int x = 0; x < dst_w; ++x) {
+            const int sx = std::min(x * src_w / dst_w, src_w - 1);
+            std::memcpy(
+                dst.data() + (static_cast<size_t>(y) * dst_w + x) * 4,
+                src + (static_cast<size_t>(sy) * src_w + sx) * 4,
+                4
+            );
+        }
+    }
+    return dst;
+}
+
 }  // namespace
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_jdmakes_yolker_StickerNormalizer_nativeConvertWebpToGif(
+    JNIEnv* env,
+    jobject /* thiz */,
+    jstring input_path_j,
+    jstring output_path_j
+) {
+    const auto t0 = std::chrono::steady_clock::now();
+    if (input_path_j == nullptr || output_path_j == nullptr) return kStatusError;
+    const char* input_path = env->GetStringUTFChars(input_path_j, nullptr);
+    const char* output_path = env->GetStringUTFChars(output_path_j, nullptr);
+    if (input_path == nullptr || output_path == nullptr) {
+        if (input_path != nullptr) env->ReleaseStringUTFChars(input_path_j, input_path);
+        if (output_path != nullptr) env->ReleaseStringUTFChars(output_path_j, output_path);
+        return kStatusError;
+    }
+
+    auto release = [&]() {
+        env->ReleaseStringUTFChars(input_path_j, input_path);
+        env->ReleaseStringUTFChars(output_path_j, output_path);
+    };
+
+    std::vector<uint8_t> input_bytes;
+    if (!ReadFileBytes(input_path, &input_bytes)) {
+        release();
+        return kStatusError;
+    }
+
+    WebPData data = {input_bytes.data(), input_bytes.size()};
+    WebPAnimDecoderOptions dec_options;
+    if (!WebPAnimDecoderOptionsInit(&dec_options)) {
+        release();
+        return kStatusError;
+    }
+    dec_options.color_mode = MODE_RGBA;
+    WebPAnimDecoder* dec = WebPAnimDecoderNew(&data, &dec_options);
+    if (dec == nullptr) {
+        release();
+        return kStatusError;
+    }
+
+    WebPAnimInfo info;
+    if (!WebPAnimDecoderGetInfo(dec, &info) || info.canvas_width == 0 || info.canvas_height == 0) {
+        WebPAnimDecoderDelete(dec);
+        release();
+        return kStatusError;
+    }
+
+    const int src_w = static_cast<int>(info.canvas_width);
+    const int src_h = static_cast<int>(info.canvas_height);
+    const int max_edge = std::max(src_w, src_h);
+    const double scale = max_edge > kTargetSize ? static_cast<double>(kTargetSize) / max_edge : 1.0;
+    const int out_w = std::max(1, static_cast<int>(std::lround(src_w * scale)));
+    const int out_h = std::max(1, static_cast<int>(std::lround(src_h * scale)));
+
+    std::vector<uint8_t> gif;
+    gif.reserve(input_bytes.size() + 4096);
+
+    // GIF89a Header.
+    const char header[] = "GIF89a";
+    gif.insert(gif.end(), header, header + 6);
+    WriteLe16(&gif, static_cast<uint16_t>(out_w));
+    WriteLe16(&gif, static_cast<uint16_t>(out_h));
+    gif.push_back(0xF7);  // Global color table flag + 8-bit color resolution + 256 colors.
+    gif.push_back(255);   // Background color index (transparent).
+    gif.push_back(0);     // Pixel aspect ratio.
+
+    // Global Color Table: 6x7x6 uniform RGB (252 entries) + 4 padding (index 255 = transparent).
+    for (int r = 0; r < 6; ++r) {
+        for (int g = 0; g < 7; ++g) {
+            for (int b = 0; b < 6; ++b) {
+                gif.push_back(static_cast<uint8_t>(r * 255 / 5));
+                gif.push_back(static_cast<uint8_t>(g * 255 / 6));
+                gif.push_back(static_cast<uint8_t>(b * 255 / 5));
+            }
+        }
+    }
+    for (int i = 252; i < 256; ++i) {
+        gif.push_back(0);
+        gif.push_back(0);
+        gif.push_back(0);
+    }
+
+    // NETSCAPE2.0 infinite looping extension (when animated).
+    if (info.frame_count > 1) {
+        const uint8_t loop_ext[] = {
+            0x21, 0xFF, 0x0B,
+            'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',
+            0x03, 0x01,
+            static_cast<uint8_t>(info.loop_count & 0xFF),
+            static_cast<uint8_t>((info.loop_count >> 8) & 0xFF),
+            0x00,
+        };
+        gif.insert(gif.end(), loop_ext, loop_ext + sizeof(loop_ext));
+    }
+
+    int prev_timestamp = 0;
+    int frame_count = 0;
+    while (WebPAnimDecoderHasMoreFrames(dec)) {
+        uint8_t* frame_buf = nullptr;
+        int timestamp = 0;
+        if (!WebPAnimDecoderGetNext(dec, &frame_buf, &timestamp)) break;
+        const int duration_ms = std::max(timestamp - prev_timestamp, 20);
+        prev_timestamp = timestamp;
+        const uint16_t delay_cs = static_cast<uint16_t>(std::max(2, (duration_ms + 5) / 10));
+
+        // Graphic Control Extension: disposal=2 (restore to transparent bg), transparency=1 (index 255).
+        gif.push_back(0x21);
+        gif.push_back(0xF9);
+        gif.push_back(0x04);
+        gif.push_back(0x09);  // (2 << 2) | 0x01
+        WriteLe16(&gif, delay_cs);
+        gif.push_back(255);   // Transparent color index.
+        gif.push_back(0x00);
+
+        // Image Descriptor.
+        gif.push_back(0x2C);
+        WriteLe16(&gif, 0);
+        WriteLe16(&gif, 0);
+        WriteLe16(&gif, static_cast<uint16_t>(out_w));
+        WriteLe16(&gif, static_cast<uint16_t>(out_h));
+        gif.push_back(0x00);
+
+        const auto scaled = DownscaleIfLarger(frame_buf, src_w, src_h, out_w, out_h);
+        const auto indices = QuantizeFrameToGifIndices(scaled.data(), out_w, out_h);
+        WriteGifLzw(indices, &gif);
+        ++frame_count;
+    }
+    WebPAnimDecoderDelete(dec);
+
+    gif.push_back(0x3B);  // GIF trailer.
+
+    int status = kStatusError;
+    if (frame_count > 0 && WriteFileBytes(output_path, gif.data(), gif.size())) {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - t0
+        ).count();
+        __android_log_print(
+            ANDROID_LOG_DEBUG,
+            kTag,
+            "WebP->GIF %dx%d (%d frames) -> %zu B in %lld ms",
+            out_w,
+            out_h,
+            frame_count,
+            gif.size(),
+            static_cast<long long>(ms)
+        );
+        status = kStatusNormalized;
+    }
+
+    release();
+    return status;
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_jdmakes_yolker_StickerNormalizer_nativeCancelOlderThan(

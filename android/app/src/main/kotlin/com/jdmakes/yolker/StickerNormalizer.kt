@@ -161,6 +161,39 @@ object StickerNormalizer {
         }
     }
 
+    /** Converts a staged WebP to an animated GIF (cached in ime_norm/, copied to commit slot). */
+    fun convertToGifForCommit(context: Context, uriString: String, sourceWebpFile: File): File? {
+        if (!isLoaded) return null
+        val appContext = context.applicationContext
+        val dir = normCacheDir(appContext)
+        val cacheKey = "gif_${uriString.hashCode().toUInt().toString(16)}_${sourceWebpFile.length()}"
+        val cachedGif = File(dir, "$cacheKey.gif")
+        if (cachedGif.exists() && cachedGif.length() > 0L) {
+            cachedGif.setLastModified(System.currentTimeMillis())
+            return copyToCommitSlot(cachedGif, File(sourceWebpFile.parentFile, "send_${System.nanoTime()}.gif"))
+        }
+        val tmpOut = File(dir, "tmp_${System.nanoTime()}.gif")
+        val code = runCatching {
+            nativeConvertWebpToGif(sourceWebpFile.absolutePath, tmpOut.absolutePath)
+        }.getOrDefault(-1)
+        return if (code == 1 && tmpOut.exists() && tmpOut.length() > 0L) {
+            val saved = if (tmpOut.renameTo(cachedGif)) {
+                cachedGif
+            } else {
+                tmpOut.copyTo(cachedGif, overwrite = true)
+                tmpOut.delete()
+                cachedGif
+            }
+            evictIfNeeded(dir)
+            copyToCommitSlot(saved, File(sourceWebpFile.parentFile, "send_${System.nanoTime()}.gif"))
+        } else {
+            Log.w(TAG, "WebP->GIF conversion failed (code=$code)")
+            tmpOut.delete()
+            null
+        }
+    }
+
     private external fun nativeCancelOlderThan(generation: Long)
     private external fun nativeNormalizeForWhatsApp(inputPath: String, outputPath: String, cancelToken: Long): Int
+    private external fun nativeConvertWebpToGif(inputPath: String, outputPath: String): Int
 }
