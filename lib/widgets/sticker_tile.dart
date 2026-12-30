@@ -17,11 +17,13 @@ class StickerTile extends ConsumerStatefulWidget {
     required this.onTap,
     super.key,
     this.cacheWidth = 200,
+    this.borderRadius = 12,
   });
 
   final Sticker sticker;
   final VoidCallback onTap;
   final int? cacheWidth;
+  final double borderRadius;
 
   @override
   ConsumerState<StickerTile> createState() => _StickerTileState();
@@ -74,7 +76,8 @@ class _StickerTileState extends ConsumerState<StickerTile> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: colorScheme.surfaceContainer,
-          borderRadius: const .all(.circular(12)),
+          borderRadius: .all(.circular(widget.borderRadius)),
+          border: .all(color: colorScheme.outlineVariant),
         ),
         child: Padding(
           padding: const .all(6),

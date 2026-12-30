@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import 'package:yolker/core/app_failure.dart';
+import 'package:yolker/core/media_file.dart';
 import 'package:yolker/core/result.dart';
 import 'package:yolker/core/sticker.dart';
 import 'package:yolker/services/native_gateway.dart';
@@ -89,6 +90,75 @@ final class MethodChannelNativeGateway implements NativeGateway {
         }
       }
       return Ok(stickers);
+    } on PlatformException catch (e) {
+      return Err(PlatformIoFailure(e.message));
+    }
+  }
+
+  @override
+  Future<Result<List<MediaFile>, AppFailure>> listMedia(
+    String treeUri,
+    MediaFolder folder,
+  ) async {
+    try {
+      final raw = await _channel.invokeListMethod<Object?>('listMedia', {
+        'treeUri': treeUri,
+        'folder': folder.channelName,
+      });
+      final items = <MediaFile>[];
+      if (raw != null) {
+        for (final entry in raw) {
+          if (entry is! Map) continue;
+          final uri = entry['uri'];
+          final name = entry['displayName'];
+          final kindRaw = entry['kind'];
+          final size = entry['sizeBytes'];
+          final mod = entry['lastModifiedMs'];
+          final group = entry['groupLabel'];
+          if (uri is! String ||
+              name is! String ||
+              size is! int ||
+              mod is! int) {
+            continue;
+          }
+          final kind = switch (kindRaw) {
+            'image' => MediaKind.image,
+            'video' => MediaKind.video,
+            'audio' => MediaKind.audio,
+            _ => MediaKind.image,
+          };
+          items.add(
+            MediaFile(
+              uri: uri,
+              displayName: name,
+              kind: kind,
+              sizeBytes: size,
+              lastModifiedMs: mod,
+              groupLabel: group is String ? group : '',
+            ),
+          );
+        }
+      }
+      return Ok(items);
+    } on PlatformException catch (e) {
+      return Err(PlatformIoFailure(e.message));
+    }
+  }
+
+  @override
+  Future<Result<String, AppFailure>> stageMedia(String uri, String ext) async {
+    final cached = _stagedPathsByUri[uri];
+    if (cached != null) return Ok(cached);
+    try {
+      final path = await _channel.invokeMethod<String>('stageMedia', {
+        'uri': uri,
+        'ext': ext,
+      });
+      if (path == null || path.isEmpty) {
+        return const Err(FileUnavailableFailure());
+      }
+      _stagedPathsByUri[uri] = path;
+      return Ok(path);
     } on PlatformException catch (e) {
       return Err(PlatformIoFailure(e.message));
     }

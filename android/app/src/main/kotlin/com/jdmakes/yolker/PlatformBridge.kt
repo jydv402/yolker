@@ -16,7 +16,12 @@ object PlatformBridge {
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
     private const val WHATSAPP_MEDIA_DOC_ID = "primary:Android/media/com.whatsapp/WhatsApp/Media"
     private const val STICKERS_SUBFOLDER = "WhatsApp Stickers"
+    private const val STATUSES_SUBFOLDER = ".Statuses"
+    private const val VIDEO_NOTES_SUBFOLDER = "WhatsApp Video Notes"
+    private const val VOICE_NOTES_SUBFOLDER = "WhatsApp Voice Notes"
     private const val IME_CACHE_DIR = "ime_commit"
+    private const val MEDIA_CACHE_DIR = "media_cache"
+    private const val MAX_MEDIA_CACHE_BYTES = 100L * 1024L * 1024L
     private const val CACHE_TTL_MS = 60L * 60L * 1000L
     private const val FLUTTER_PREFS = "FlutterSharedPreferences"
     private const val KEY_KEYBOARD_HEIGHT = "flutter.keyboard_height_dp"
@@ -124,6 +129,110 @@ object PlatformBridge {
         return items.sortedByDescending { it["lastModifiedMs"] as Long }
     }
 
+    fun listMedia(context: Context, treeUriString: String, folder: String): List<Map<String, Any>> {
+        val treeUri = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return emptyList()
+        val subdirs = listRootSubdirs(context, treeUri)
+        val rootDocId = when (folder) {
+            "statuses" -> subdirs[STATUSES_SUBFOLDER]
+            "video_notes" -> subdirs[VIDEO_NOTES_SUBFOLDER]
+            "voice_notes" -> subdirs[VOICE_NOTES_SUBFOLDER]
+            else -> null
+        } ?: return emptyList()
+
+        val items = ArrayList<Map<String, Any>>()
+        if (folder == "statuses") {
+            collectMediaInFolder(context, treeUri, rootDocId, "", folder, items)
+        } else {
+            collectMediaInFolder(context, treeUri, rootDocId, "", folder, items)
+            val weekDirs = listChildSubdirs(context, treeUri, rootDocId)
+            for ((name, docId) in weekDirs) {
+                collectMediaInFolder(context, treeUri, docId, name, folder, items)
+            }
+        }
+        return items.sortedByDescending { it["lastModifiedMs"] as Long }
+    }
+
+    private fun collectMediaInFolder(
+        context: Context,
+        treeUri: Uri,
+        parentDocId: String,
+        groupLabel: String,
+        folder: String,
+        out: MutableList<Map<String, Any>>,
+    ) {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+        runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+                val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val modIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                while (c.moveToNext()) {
+                    val docId = (if (idIdx >= 0) c.getString(idIdx) else null) ?: continue
+                    val name = (if (nameIdx >= 0) c.getString(nameIdx) else null) ?: continue
+                    val mime = (if (mimeIdx >= 0) c.getString(mimeIdx) else null) ?: ""
+                    val size = if (sizeIdx >= 0) c.getLong(sizeIdx) else 0L
+                    val mod = if (modIdx >= 0) c.getLong(modIdx) else 0L
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR || size <= 0L) continue
+                    val lower = name.lowercase()
+                    val kind = when (folder) {
+                        "statuses" -> when {
+                            lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") -> "image"
+                            lower.endsWith(".mp4") -> "video"
+                            else -> null
+                        }
+                        "video_notes" -> if (lower.endsWith(".mp4")) "video" else null
+                        "voice_notes" -> if (lower.endsWith(".opus")) "audio" else null
+                        else -> null
+                    } ?: continue
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    out.add(
+                        mapOf(
+                            "uri" to docUri.toString(),
+                            "displayName" to name,
+                            "kind" to kind,
+                            "sizeBytes" to size,
+                            "lastModifiedMs" to mod,
+                            "groupLabel" to groupLabel,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun stageMediaToCache(context: Context, uriString: String, ext: String): File? {
+        val dir = File(context.applicationContext.cacheDir, MEDIA_CACHE_DIR).apply { mkdirs() }
+        val safeExt = ext.lowercase().replace(Regex("[^a-z0-9]"), "").ifEmpty { "bin" }
+        val hash = uriString.hashCode().toUInt().toString(16)
+        val outFile = File(dir, "m_$hash.$safeExt")
+        if (outFile.exists() && outFile.length() > 0L) {
+            outFile.setLastModified(System.currentTimeMillis())
+            return outFile
+        }
+        val copied = copyUriToFile(context, uriString, outFile) ?: return null
+        val files = dir.listFiles()?.filter { it.isFile } ?: return copied
+        var total = files.sumOf { it.length() }
+        if (total > MAX_MEDIA_CACHE_BYTES) {
+            for (f in files.sortedBy { it.lastModified() }) {
+                if (total <= MAX_MEDIA_CACHE_BYTES) break
+                if (f != copied) {
+                    val len = f.length()
+                    if (f.delete()) total -= len
+                }
+            }
+        }
+        return copied
+    }
+
     fun stageStickerToCache(context: Context, uriString: String): File? {
         val dir = prepareCacheDir(context)
         val hash = uriString.hashCode().toUInt().toString(16)
@@ -194,11 +303,11 @@ object PlatformBridge {
         }.getOrNull()
     }
 
-    private fun listRootSubdirs(context: Context, treeUri: Uri): Map<String, String> {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
-            treeUri,
-            DocumentsContract.getTreeDocumentId(treeUri),
-        )
+    private fun listRootSubdirs(context: Context, treeUri: Uri): Map<String, String> =
+        listChildSubdirs(context, treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+
+    private fun listChildSubdirs(context: Context, treeUri: Uri, parentDocId: String): Map<String, String> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         val map = LinkedHashMap<String, String>()
         runCatching {
             context.contentResolver.query(

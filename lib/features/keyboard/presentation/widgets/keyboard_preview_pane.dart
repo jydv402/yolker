@@ -54,21 +54,17 @@ class _KeyboardPreviewPaneState extends ConsumerState<KeyboardPreviewPane> {
 
   void _stage() {
     final uri = widget.sticker.uri;
-    ref
-        .read(nativeGatewayProvider)
-        .stageSticker(uri)
-        .then((result) {
-          if (!mounted || widget.sticker.uri != uri) return;
-          setState(() {
-            switch (result) {
-              case Ok(:final value):
-                _filePath = value;
-              case Err():
-                _hasFailed = true;
-            }
-          });
-        })
-        .ignore();
+    ref.read(nativeGatewayProvider).stageSticker(uri).then((result) {
+      if (!mounted || widget.sticker.uri != uri) return;
+      setState(() {
+        switch (result) {
+          case Ok(:final value):
+            _filePath = value;
+          case Err():
+            _hasFailed = true;
+        }
+      });
+    }).ignore();
   }
 
   @override

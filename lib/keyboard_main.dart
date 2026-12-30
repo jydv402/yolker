@@ -19,7 +19,8 @@ class _YolkerKeyboardApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: buildYolkerTheme(),
+      theme: buildYolkerLightTheme(),
+      darkTheme: buildYolkerDarkTheme(),
       color: const Color(0x00000000),
       builder: (context, child) {
         final media = MediaQuery.of(context);

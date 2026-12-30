@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:yolker/bootstrap.dart';
-import 'package:yolker/features/stickers/presentation/stickers_screen.dart';
+import 'package:yolker/features/shell/presentation/yolker_shell_screen.dart';
 import 'package:yolker/keyboard_main.dart';
 import 'package:yolker/services/method_channel_native_gateway.dart';
 import 'package:yolker/theme/yolker_theme.dart';
@@ -25,8 +25,9 @@ class YolkerApp extends StatelessWidget {
     return MaterialApp(
       title: 'Yolker',
       debugShowCheckedModeBanner: false,
-      theme: buildYolkerTheme(),
-      home: const StickersScreen(),
+      theme: buildYolkerLightTheme(),
+      darkTheme: buildYolkerDarkTheme(),
+      home: const YolkerShellScreen(),
     );
   }
 }

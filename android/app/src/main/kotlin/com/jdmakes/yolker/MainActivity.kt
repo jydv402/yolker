@@ -33,9 +33,19 @@ class MainActivity : FlutterActivity() {
                     val treeUri = call.argument<String>("treeUri") ?: return@setMethodCallHandler result.success(emptyList<Map<String, Any>>())
                     runIo(result) { PlatformBridge.listStickers(applicationContext, treeUri) }
                 }
+                "listMedia" -> {
+                    val treeUri = call.argument<String>("treeUri") ?: return@setMethodCallHandler result.success(emptyList<Map<String, Any>>())
+                    val folder = call.argument<String>("folder") ?: return@setMethodCallHandler result.success(emptyList<Map<String, Any>>())
+                    runIo(result) { PlatformBridge.listMedia(applicationContext, treeUri, folder) }
+                }
                 "stageSticker" -> {
                     val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success(null)
                     runIo(result) { PlatformBridge.stageStickerToCache(applicationContext, uri)?.absolutePath }
+                }
+                "stageMedia" -> {
+                    val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success(null)
+                    val ext = call.argument<String>("ext") ?: "bin"
+                    runIo(result) { PlatformBridge.stageMediaToCache(applicationContext, uri, ext)?.absolutePath }
                 }
                 "isImeEnabled" -> result.success(PlatformBridge.isImeEnabled(applicationContext))
                 "openImeSettings" -> {
