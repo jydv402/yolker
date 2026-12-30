@@ -5,6 +5,9 @@ import 'package:yolker/core/app_destination.dart';
 import 'package:yolker/theme/haptic_theme.dart';
 import 'package:yolker/theme/ios_glass_style.dart';
 import 'package:yolker/theme/motion_tokens.dart';
+import 'package:yolker/widgets/destination_nav_item.dart';
+import 'package:yolker/widgets/settings_circle_button.dart';
+import 'package:yolker/widgets/upward_destination_menu_overlay.dart';
 
 /// Isolated bottom floating iOS-style liquid-glass navigation bar passed to
 /// `Scaffold.floatingActionButton` with `floatingActionButtonLocation:
@@ -31,11 +34,7 @@ class _YolkerFloatingNavBarState extends ConsumerState<YolkerFloatingNavBar>
   final LayerLink _pillLink = LayerLink();
   late final AnimationController _menuController = AnimationController(
     vsync: this,
-    duration: MotionTokens.short,
-  );
-  late final Animation<double> _menuAnimation = CurvedAnimation(
-    parent: _menuController,
-    curve: MotionTokens.standard,
+    duration: MotionTokens.long,
   );
 
   OverlayEntry? _menuEntry;
@@ -61,19 +60,24 @@ class _YolkerFloatingNavBarState extends ConsumerState<YolkerFloatingNavBar>
 
   void _openMenu() {
     if (_isMenuOpen || _pillWidth <= 0) return;
-    final duration = MotionTokens.resolve(context, MotionTokens.short);
+    final duration = MotionTokens.resolve(context, MotionTokens.long);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final touchFlex = reduceMotion
+        ? null
+        : const LiquidGlassTouch.flexing(LiquidGlassFlex());
     _menuController.duration = duration;
 
     final entry = OverlayEntry(
-      builder: (_) => _UpwardDestinationMenuOverlay(
+      builder: (_) => UpwardDestinationMenuOverlay(
         link: _pillLink,
         width: _pillWidth,
-        animation: _menuAnimation,
+        animation: _menuController,
         current: widget.current,
+        touch: touchFlex,
         onDismiss: () => _closeMenu().ignore(),
         onSelect: (dest) {
           _closeMenu().ignore();
-          widget.onSelect(dest);
+          if (dest != widget.current) widget.onSelect(dest);
         },
       ),
     );
@@ -89,7 +93,7 @@ class _YolkerFloatingNavBarState extends ConsumerState<YolkerFloatingNavBar>
 
   Future<void> _closeMenu() async {
     if (!_isMenuOpen) return;
-    final duration = MotionTokens.resolve(context, MotionTokens.shortest);
+    final duration = MotionTokens.resolve(context, MotionTokens.medium);
     _menuController.duration = duration;
     if (duration == .zero) {
       _menuController.value = 0;
@@ -110,7 +114,6 @@ class _YolkerFloatingNavBarState extends ConsumerState<YolkerFloatingNavBar>
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final isDark = Theme.of(context).brightness == .dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final chevronDuration = MotionTokens.resolve(context, MotionTokens.short);
@@ -136,61 +139,33 @@ class _YolkerFloatingNavBarState extends ConsumerState<YolkerFloatingNavBar>
                       expanded: _isMenuOpen,
                       label:
                           'Switch destination, current ${widget.current.label}',
-                      child: SizedBox(
-                        height: 75,
-                        child: LiquidGlassLens(
-                          style: barGlassStyle,
-                          touch: touchFlex,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              customBorder: const StadiumBorder(),
-                              onTap: _toggleMenu,
-                              child: Padding(
-                                padding: const .symmetric(horizontal: 8),
-                                child: Row(
-                                  children: [
-                                    DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.primary,
-                                        shape: .circle,
-                                      ),
-                                      child: SizedBox(
-                                        height: 60,
-                                        width: 60,
-                                        child: Icon(
-                                          widget.current.icon,
-                                          size: 20,
-                                          color: colorScheme.onPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: Text(
-                                        widget.current.label,
-                                        maxLines: 1,
-                                        overflow: .ellipsis,
-                                        style: textTheme.titleMedium?.copyWith(
-                                          fontWeight: .w500,
-                                          color: colorScheme.onSurface,
-                                        ),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const .only(right: 10),
-                                      child: AnimatedRotation(
-                                        turns: _isMenuOpen ? 0.5 : 0,
-                                        duration: chevronDuration,
-                                        curve: MotionTokens.standard,
-                                        child: Icon(
-                                          Icons.expand_less_rounded,
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                      child: Visibility(
+                        visible: !_isMenuOpen,
+                        maintainSize: true,
+                        maintainAnimation: true,
+                        maintainState: true,
+                        child: SizedBox(
+                          height: DestinationNavItem.height,
+                          child: LiquidGlassLens(
+                            style: barGlassStyle,
+                            touch: touchFlex,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: DestinationNavItem(
+                                destination: widget.current,
+                                circleColor: colorScheme.primary,
+                                iconColor: colorScheme.onPrimary,
+                                labelColor: colorScheme.onSurface,
+                                trailing: AnimatedRotation(
+                                  turns: _isMenuOpen ? 0.5 : 0,
+                                  duration: chevronDuration,
+                                  curve: MotionTokens.standard,
+                                  child: Icon(
+                                    Icons.expand_less_rounded,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
+                                onTap: _toggleMenu,
                               ),
                             ),
                           ),
@@ -202,7 +177,7 @@ class _YolkerFloatingNavBarState extends ConsumerState<YolkerFloatingNavBar>
               ),
             ),
             const SizedBox(width: 12),
-            _SettingsCircleButton(
+            SettingsCircleButton(
               glassStyle: barGlassStyle,
               touch: touchFlex,
               barColor: colorScheme.onSurface,
@@ -212,179 +187,6 @@ class _YolkerFloatingNavBarState extends ConsumerState<YolkerFloatingNavBar>
               },
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _UpwardDestinationMenuOverlay extends StatelessWidget {
-  const new({
-    required this.link,
-    required this.width,
-    required this.animation,
-    required this.current,
-    required this.onDismiss,
-    required this.onSelect,
-  });
-
-  final LayerLink link;
-  final double width;
-  final Animation<double> animation;
-  final AppDestination current;
-  final VoidCallback onDismiss;
-  final ValueChanged<AppDestination> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isDark = Theme.of(context).brightness == .dark;
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(behavior: .translucent, onTap: onDismiss),
-        ),
-        CompositedTransformFollower(
-          link: link,
-          followerAnchor: .bottomLeft,
-          offset: const Offset(0, -10),
-          child: ScaleTransition(
-            alignment: .bottomCenter,
-            scale: Tween<double>(begin: 0.94, end: 1).animate(animation),
-            child: AnimatedBuilder(
-              animation: animation,
-              builder: (_, child) {
-                final t = animation.value.clamp(0.0, 1.0);
-                // Fade via lens.opacity instead of Opacity widget so backdrop
-                // refraction stays live throughout the transition.
-                return SizedBox(
-                  width: width,
-                  child: LiquidGlassLens(
-                    opacity: t,
-                    style: buildIosGlassStyle(
-                      isDark: isDark,
-                      isMenu: true,
-                      blurOverride: 8 * t,
-                    ),
-                    child: Opacity(opacity: t, child: child),
-                  ),
-                );
-              },
-              child: Material(
-                color: Colors.transparent,
-                child: Padding(
-                  padding: const .symmetric(vertical: 8),
-                  child: Column(
-                    mainAxisSize: .min,
-                    children: [
-                      for (final dest in AppDestination.values)
-                        InkWell(
-                          onTap: () => onSelect(dest),
-                          child: Padding(
-                            padding: const .symmetric(
-                              horizontal: 16,
-                              vertical: 13,
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  dest.icon,
-                                  size: 20,
-                                  color: dest == current
-                                      ? colorScheme.primary
-                                      : colorScheme.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Text(
-                                    dest.label,
-                                    style: textTheme.bodyLarge?.copyWith(
-                                      fontWeight: dest == current
-                                          ? .w600
-                                          : .w400,
-                                      color: dest == current
-                                          ? colorScheme.onSurface
-                                          : colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                                if (dest == current)
-                                  Icon(
-                                    Icons.check_rounded,
-                                    size: 18,
-                                    color: colorScheme.primary,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SettingsCircleButton extends StatelessWidget {
-  const new({
-    required this.glassStyle,
-    required this.touch,
-    required this.barColor,
-    required this.onTap,
-  });
-
-  final LiquidGlassStyle glassStyle;
-  final LiquidGlassTouch? touch;
-  final Color barColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Settings',
-      child: SizedBox(
-        height: 75,
-        width: 75,
-        child: LiquidGlassLens(
-          style: glassStyle,
-          touch: touch,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onTap,
-              child: Center(
-                child: Column(
-                  mainAxisSize: .min,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: barColor,
-                        borderRadius: const .all(.circular(2)),
-                      ),
-                      child: const SizedBox(width: 18, height: 2),
-                    ),
-                    const SizedBox(height: 5),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: barColor,
-                        borderRadius: const .all(.circular(2)),
-                      ),
-                      child: const SizedBox(width: 18, height: 2),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
         ),
       ),
     );
