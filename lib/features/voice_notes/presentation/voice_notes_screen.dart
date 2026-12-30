@@ -8,7 +8,7 @@ import 'package:yolker/core/media_file.dart';
 import 'package:yolker/core/result.dart';
 import 'package:yolker/features/media/presentation/media_notifier.dart';
 import 'package:yolker/theme/haptic_theme.dart';
-import 'package:yolker/widgets/category_strip.dart';
+import 'package:yolker/widgets/floating_category_pills.dart';
 
 class VoiceNotesScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -124,126 +124,120 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
         ? all
         : all.where((m) => m.groupLabel == tabs[clampedTab].label).toList();
 
-    return Column(
-      children: [
-        CategoryStrip(
-          tabs: tabs,
-          selectedIndex: clampedTab,
-          onSelect: (index) => setState(() => _selectedTab = index),
+    return FloatingCategoryShell(
+      tabs: tabs,
+      selectedIndex: clampedTab,
+      onSelect: (index) => setState(() => _selectedTab = index),
+      child: switch (asyncState) {
+        AsyncLoading() => const Center(child: CircularProgressIndicator()),
+        AsyncError(:final error) => Center(
+          child: Text('Failed to load: $error'),
         ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: switch (asyncState) {
-            AsyncLoading() => const Center(child: CircularProgressIndicator()),
-            AsyncError(:final error) => Center(
-              child: Text('Failed to load: $error'),
+        AsyncData(:final value) when !value.hasFolderAccess => const Center(
+          child: Padding(
+            padding: .all(32),
+            child: Text(
+              'Connect your WhatsApp Media folder in Settings.',
+              textAlign: .center,
             ),
-            AsyncData(:final value) when !value.hasFolderAccess => const Center(
-              child: Padding(
-                padding: .all(32),
-                child: Text(
-                  'Connect your WhatsApp Media folder in Settings.',
-                  textAlign: .center,
-                ),
-              ),
-            ),
-            AsyncData() when visible.isEmpty => const Center(
-              child: Text('No voice notes found.'),
-            ),
-            AsyncData() => RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(mediaProvider(.voiceNotes).notifier).refresh(),
-              child: ListView.separated(
-                padding: const .fromLTRB(16, 4, 16, 108),
-                itemCount: visible.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (_, index) {
-                  final item = visible[index];
-                  final isCurrent = _activeUri == item.uri;
-                  final isItemPlaying = isCurrent && _isPlaying;
-                  final maxMs = _duration.inMilliseconds > 0
-                      ? _duration.inMilliseconds
-                      : 1;
-                  final posMs = _position.inMilliseconds.clamp(0, maxMs);
+          ),
+        ),
+        AsyncData() when visible.isEmpty => const Center(
+          child: Text('No voice notes found.'),
+        ),
+        AsyncData() => RefreshIndicator(
+          edgeOffset: floatingCategoryTopInset,
+          onRefresh: () =>
+              ref.read(mediaProvider(.voiceNotes).notifier).refresh(),
+          child: ListView.separated(
+            padding: const .fromLTRB(16, floatingCategoryTopInset, 16, 108),
+            itemCount: visible.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (_, index) {
+              final item = visible[index];
+              final isCurrent = _activeUri == item.uri;
+              final isItemPlaying = isCurrent && _isPlaying;
+              final maxMs = _duration.inMilliseconds > 0
+                  ? _duration.inMilliseconds
+                  : 1;
+              final posMs = _position.inMilliseconds.clamp(0, maxMs);
 
-                  return DecoratedBox(
-                    key: ValueKey(item.uri),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainer,
-                      borderRadius: const .all(.circular(24)),
-                      border: .all(
-                        color: isCurrent
-                            ? colorScheme.primary
-                            : colorScheme.outlineVariant,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const .symmetric(horizontal: 14, vertical: 12),
-                      child: Column(
-                        mainAxisSize: .min,
+              return DecoratedBox(
+                key: ValueKey(item.uri),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainer,
+                  borderRadius: const .all(.circular(24)),
+                  border: .all(
+                    color: isCurrent
+                        ? colorScheme.primary
+                        : colorScheme.outlineVariant,
+                  ),
+                ),
+                child: Padding(
+                  padding: const .symmetric(horizontal: 14, vertical: 12),
+                  child: Column(
+                    mainAxisSize: .min,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              IconButton.filled(
-                                onPressed: () => _togglePlay(item).ignore(),
-                                icon: Icon(
-                                  isItemPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: .start,
-                                  children: [
-                                    Text(
-                                      item.displayName,
-                                      maxLines: 1,
-                                      overflow: .ellipsis,
-                                      style: textTheme.bodyMedium?.copyWith(
-                                        fontWeight: .w500,
-                                      ),
-                                    ),
-                                    Text(
-                                      _buildSubtitle(item),
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (isCurrent)
+                          IconButton.filled(
+                            onPressed: () => _togglePlay(item).ignore(),
+                            icon: Icon(
+                              isItemPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: .start,
+                              children: [
                                 Text(
-                                  _formatDuration(_position),
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.primary,
-                                    fontFeatures: const [.tabularFigures()],
+                                  item.displayName,
+                                  maxLines: 1,
+                                  overflow: .ellipsis,
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    fontWeight: .w500,
                                   ),
                                 ),
-                            ],
+                                Text(
+                                  _buildSubtitle(item),
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                           if (isCurrent)
-                            Slider(
-                              value: posMs.toDouble(),
-                              max: maxMs.toDouble(),
-                              onChanged: _duration.inMilliseconds > 0
-                                  ? (v) => _player
-                                        .seek(Duration(milliseconds: v.round()))
-                                        .ignore()
-                                  : null,
+                            Text(
+                              _formatDuration(_position),
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colorScheme.primary,
+                                fontFeatures: const [.tabularFigures()],
+                              ),
                             ),
                         ],
                       ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          },
+                      if (isCurrent)
+                        Slider(
+                          value: posMs.toDouble(),
+                          max: maxMs.toDouble(),
+                          onChanged: _duration.inMilliseconds > 0
+                              ? (v) => _player
+                                    .seek(Duration(milliseconds: v.round()))
+                                    .ignore()
+                              : null,
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
         ),
-      ],
+      },
     );
   }
 }

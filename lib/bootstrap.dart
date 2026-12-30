@@ -1,9 +1,9 @@
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:yolker/app_providers.dart';
 import 'package:yolker/services/native_gateway.dart';
 
@@ -15,6 +15,7 @@ Future<void> bootstrap({
   FlutterError.onError = FlutterError.presentError;
   PlatformDispatcher.instance.onError = (_, _) => true;
 
+  await LiquidGlassShaders.ensureLoaded();
   final prefs = await SharedPreferences.getInstance();
   runApp(
     ProviderScope(

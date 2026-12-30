@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:yolker/widgets/category_strip.dart';
+import 'package:yolker/widgets/floating_category_pills.dart';
 
 class PacksScreen extends StatelessWidget {
   const new({super.key});
@@ -40,73 +40,66 @@ class PacksScreen extends StatelessWidget {
             ),
           ];
 
-    return Column(
-      children: [
-        CategoryStrip(
-          tabs: const [CategoryTab(label: 'All', count: 0)],
-          selectedIndex: 0,
-          onSelect: (_) {},
+    return FloatingCategoryShell(
+      tabs: const [CategoryTab(label: 'All', count: 0)],
+      selectedIndex: 0,
+      onSelect: (_) {},
+      child: GridView.builder(
+        padding: const .fromLTRB(16, floatingCategoryTopInset, 16, 108),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.82,
         ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: GridView.builder(
-            padding: const .fromLTRB(16, 4, 16, 108),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.82,
+        itemCount: cards.length,
+        itemBuilder: (_, index) {
+          final (title, subtitle, colors, icon) = cards[index];
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: .topLeft,
+                end: .bottomRight,
+                colors: colors,
+              ),
+              borderRadius: const .all(.circular(28)),
+              border: .all(color: colorScheme.outlineVariant),
             ),
-            itemCount: cards.length,
-            itemBuilder: (_, index) {
-              final (title, subtitle, colors, icon) = cards[index];
-              return DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: .topLeft,
-                    end: .bottomRight,
-                    colors: colors,
-                  ),
-                  borderRadius: const .all(.circular(28)),
-                  border: .all(color: colorScheme.outlineVariant),
-                ),
-                child: Padding(
-                  padding: const .all(20),
-                  child: Column(
-                    mainAxisAlignment: .spaceBetween,
+            child: Padding(
+              padding: const .all(20),
+              child: Column(
+                mainAxisAlignment: .spaceBetween,
+                children: [
+                  Column(
                     children: [
-                      Column(
-                        children: [
-                          Text(
-                            title,
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: .w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            subtitle,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Icon(icon, size: 52, color: colorScheme.primary),
                       Text(
-                        'Coming with Drift',
-                        style: textTheme.labelSmall?.copyWith(
+                        title,
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: .w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
+                  Icon(icon, size: 52, color: colorScheme.primary),
+                  Text(
+                    'Coming with Drift',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

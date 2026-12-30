@@ -8,7 +8,7 @@ import 'package:yolker/core/result.dart';
 import 'package:yolker/features/media/presentation/media_notifier.dart';
 import 'package:yolker/theme/haptic_theme.dart';
 import 'package:yolker/theme/motion_widgets.dart';
-import 'package:yolker/widgets/category_strip.dart';
+import 'package:yolker/widgets/floating_category_pills.dart';
 import 'package:yolker/widgets/media_viewer_sheet.dart';
 
 class StatusesScreen extends ConsumerStatefulWidget {
@@ -33,66 +33,60 @@ class _StatusesScreenState extends ConsumerState<StatusesScreen> {
       _ => all,
     };
 
-    return Column(
-      children: [
-        CategoryStrip(
-          tabs: [
-            CategoryTab(label: 'All', count: all.length),
-            CategoryTab(label: 'Photos', count: photosCount),
-            CategoryTab(label: 'Videos', count: videosCount),
-          ],
-          selectedIndex: _selectedTab,
-          onSelect: (index) => setState(() => _selectedTab = index),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: switch (asyncState) {
-            AsyncLoading() => const Center(child: CircularProgressIndicator()),
-            AsyncError(:final error) => Center(
-              child: Text('Failed to load: $error'),
-            ),
-            AsyncData(:final value) when !value.hasFolderAccess => const Center(
-              child: Padding(
-                padding: .all(32),
-                child: Text(
-                  'Connect your WhatsApp Media folder in Settings.',
-                  textAlign: .center,
-                ),
-              ),
-            ),
-            AsyncData() when visible.isEmpty => const Center(
-              child: Text('No statuses found.'),
-            ),
-            AsyncData() => RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(mediaProvider(.statuses).notifier).refresh(),
-              child: GridView.builder(
-                padding: const .fromLTRB(16, 4, 16, 108),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                ),
-                itemCount: visible.length,
-                itemBuilder: (_, index) {
-                  final item = visible[index];
-                  return _StatusTile(
-                    key: ValueKey(item.uri),
-                    media: item,
-                    onTap: () => showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      useSafeArea: true,
-                      showDragHandle: true,
-                      builder: (_) => MediaViewerSheet(media: item),
-                    ).ignore(),
-                  );
-                },
-              ),
-            ),
-          },
-        ),
+    return FloatingCategoryShell(
+      tabs: [
+        CategoryTab(label: 'All', count: all.length),
+        CategoryTab(label: 'Photos', count: photosCount),
+        CategoryTab(label: 'Videos', count: videosCount),
       ],
+      selectedIndex: _selectedTab,
+      onSelect: (index) => setState(() => _selectedTab = index),
+      child: switch (asyncState) {
+        AsyncLoading() => const Center(child: CircularProgressIndicator()),
+        AsyncError(:final error) => Center(
+          child: Text('Failed to load: $error'),
+        ),
+        AsyncData(:final value) when !value.hasFolderAccess => const Center(
+          child: Padding(
+            padding: .all(32),
+            child: Text(
+              'Connect your WhatsApp Media folder in Settings.',
+              textAlign: .center,
+            ),
+          ),
+        ),
+        AsyncData() when visible.isEmpty => const Center(
+          child: Text('No statuses found.'),
+        ),
+        AsyncData() => RefreshIndicator(
+          edgeOffset: floatingCategoryTopInset,
+          onRefresh: () =>
+              ref.read(mediaProvider(.statuses).notifier).refresh(),
+          child: GridView.builder(
+            padding: const .fromLTRB(16, floatingCategoryTopInset, 16, 108),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+            ),
+            itemCount: visible.length,
+            itemBuilder: (_, index) {
+              final item = visible[index];
+              return _StatusTile(
+                key: ValueKey(item.uri),
+                media: item,
+                onTap: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  showDragHandle: true,
+                  builder: (_) => MediaViewerSheet(media: item),
+                ).ignore(),
+              );
+            },
+          ),
+        ),
+      },
     );
   }
 }
