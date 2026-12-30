@@ -36,6 +36,8 @@ class _VideoNotesScreenState extends ConsumerState<VideoNotesScreen> {
         ? all
         : all.where((m) => m.groupLabel == tabs[clampedTab].label).toList();
 
+    final topInset = FloatingCategoryShell.topInsetOf(context);
+
     return FloatingCategoryShell(
       tabs: tabs,
       selectedIndex: clampedTab,
@@ -58,11 +60,11 @@ class _VideoNotesScreenState extends ConsumerState<VideoNotesScreen> {
           child: Text('No video notes found.'),
         ),
         AsyncData() => RefreshIndicator(
-          edgeOffset: floatingCategoryTopInset,
+          edgeOffset: topInset,
           onRefresh: () =>
               ref.read(mediaProvider(.videoNotes).notifier).refresh(),
           child: GridView.builder(
-            padding: const .fromLTRB(16, floatingCategoryTopInset, 16, 108),
+            padding: EdgeInsetsDirectional.fromSTEB(16, topInset, 16, 108),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
               mainAxisSpacing: 10,

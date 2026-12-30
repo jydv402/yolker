@@ -12,12 +12,8 @@ class CategoryTab {
   final int count;
 }
 
-/// Top scroll padding so content starts cleanly beneath [FloatingCategoryPills]
-/// and scrolls under them.
-const double floatingCategoryTopInset = 76;
-
 /// Wraps a scrollable [child] with a subtle [LiquidGlassScrollEdge] fade and
-/// large floating iOS liquid-glass category pills pinned at the top.
+/// large floating iOS liquid-glass category pills pinned below the status bar.
 class FloatingCategoryShell extends StatelessWidget {
   const new({
     required this.tabs,
@@ -25,18 +21,30 @@ class FloatingCategoryShell extends StatelessWidget {
     required this.onSelect,
     required this.child,
     super.key,
-    this.banner,
   });
+
+  static const double _pillTopGap = 16;
+  static const double _pillHeight = 56;
+  static const double _contentGap = 16;
+
+  /// Top scroll padding so content starts cleanly beneath the status bar and
+  /// [FloatingCategoryPills], and scrolls under them.
+  static double topInsetOf(BuildContext context) =>
+      MediaQuery.paddingOf(context).top +
+      _pillTopGap +
+      _pillHeight +
+      _contentGap;
 
   final List<CategoryTab> tabs;
   final int selectedIndex;
   final ValueChanged<int> onSelect;
   final Widget child;
-  final Widget? banner;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == .dark;
+    final statusBarTop = MediaQuery.paddingOf(context).top;
+    final topInset = statusBarTop + _pillTopGap + _pillHeight + _contentGap;
 
     return Stack(
       children: [
@@ -45,26 +53,20 @@ class FloatingCategoryShell extends StatelessWidget {
           top: 0,
           left: 0,
           right: 0,
-          height: 92,
+          height: topInset,
           child: LiquidGlassScrollEdge(
             edge: .top,
             color: isDark ? const Color(0xBB000000) : const Color(0xCCFFFFFF),
           ),
         ),
         Positioned(
-          top: 6,
+          top: statusBarTop + _pillTopGap,
           left: 0,
           right: 0,
-          child: Column(
-            mainAxisSize: .min,
-            children: [
-              FloatingCategoryPills(
-                tabs: tabs,
-                selectedIndex: selectedIndex,
-                onSelect: onSelect,
-              ),
-              if (banner != null) ...[const SizedBox(height: 8), banner!],
-            ],
+          child: FloatingCategoryPills(
+            tabs: tabs,
+            selectedIndex: selectedIndex,
+            onSelect: onSelect,
           ),
         ),
       ],
@@ -97,7 +99,7 @@ class FloatingCategoryPills extends ConsumerWidget {
     final unselectedStyle = buildIosGlassStyle(isDark: isDark);
 
     return SizedBox(
-      height: 56,
+      height: FloatingCategoryShell._pillHeight,
       child: ScrollConfiguration(
         // Disable Android stretch overscroll so Impeller glass lenses never
         // isolate into a black layer at horizontal scroll edges.

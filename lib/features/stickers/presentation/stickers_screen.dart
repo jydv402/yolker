@@ -48,34 +48,12 @@ class _StickersScreenState extends ConsumerState<StickersScreen> {
     final errorMessage = asyncState.value?.errorMessage;
     final rejectCount = asyncState.value?.rejectCount ?? 0;
 
+    final topInset = FloatingCategoryShell.topInsetOf(context);
+
     return FloatingCategoryShell(
       tabs: [CategoryTab(label: 'All', count: stickersCount)],
       selectedIndex: _selectedTab,
       onSelect: (index) => setState(() => _selectedTab = index),
-      banner: errorMessage == null
-          ? null
-          : Padding(
-              padding: const .symmetric(horizontal: 16),
-              child: RejectShake(
-                triggerCount: rejectCount,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colorScheme.errorContainer,
-                    borderRadius: const .all(.circular(16)),
-                  ),
-                  child: Padding(
-                    padding: const .symmetric(horizontal: 14, vertical: 10),
-                    child: SizedBox(
-                      width: .infinity,
-                      child: Text(
-                        errorMessage,
-                        style: TextStyle(color: colorScheme.onErrorContainer),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
       child: switch (asyncState) {
         AsyncLoading() => const Center(child: CircularProgressIndicator()),
         AsyncError(:final error) => Center(
@@ -83,10 +61,17 @@ class _StickersScreenState extends ConsumerState<StickersScreen> {
         ),
         AsyncData(:final value) when !value.hasFolderAccess => Center(
           child: Padding(
-            padding: const .all(32),
+            padding: EdgeInsetsDirectional.fromSTEB(32, topInset, 32, 32),
             child: Column(
               mainAxisSize: .min,
               children: [
+                if (errorMessage != null) ...[
+                  _StickerErrorBanner(
+                    message: errorMessage,
+                    rejectCount: rejectCount,
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 Icon(
                   Icons.folder_open_rounded,
                   size: 48,
@@ -110,33 +95,104 @@ class _StickersScreenState extends ConsumerState<StickersScreen> {
             ),
           ),
         ),
-        AsyncData(:final value) when value.stickers.isEmpty => const Center(
-          child: Text('No .webp stickers found.'),
+        AsyncData(:final value) when value.stickers.isEmpty => Center(
+          child: Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(16, topInset, 16, 16),
+            child: Column(
+              mainAxisSize: .min,
+              children: [
+                if (errorMessage != null) ...[
+                  _StickerErrorBanner(
+                    message: errorMessage,
+                    rejectCount: rejectCount,
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                const Text('No .webp stickers found.'),
+              ],
+            ),
+          ),
         ),
         AsyncData(:final value) => RefreshIndicator(
-          edgeOffset: floatingCategoryTopInset,
+          edgeOffset: topInset,
           onRefresh: () => ref.read(stickersProvider.notifier).refresh(),
-          child: GridView.builder(
-            padding: const .fromLTRB(16, floatingCategoryTopInset, 16, 108),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-            ),
-            itemCount: value.stickers.length,
-            itemBuilder: (_, index) {
-              final sticker = value.stickers[index];
-              return StickerTile(
-                key: ValueKey(sticker.uri),
-                sticker: sticker,
-                borderRadius: 24,
-                cacheWidth: 260,
-                onTap: () => _openPreview(sticker),
-              );
-            },
+          child: CustomScrollView(
+            slivers: [
+              if (errorMessage != null)
+                SliverPadding(
+                  padding: EdgeInsetsDirectional.fromSTEB(16, topInset, 16, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: _StickerErrorBanner(
+                      message: errorMessage,
+                      rejectCount: rejectCount,
+                    ),
+                  ),
+                ),
+              SliverPadding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  16,
+                  errorMessage == null ? topInset : 0,
+                  16,
+                  108,
+                ),
+                sliver: SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                  ),
+                  itemCount: value.stickers.length,
+                  itemBuilder: (_, index) {
+                    final sticker = value.stickers[index];
+                    return StickerTile(
+                      key: ValueKey(sticker.uri),
+                      sticker: sticker,
+                      borderRadius: 24,
+                      cacheWidth: 260,
+                      onTap: () => _openPreview(sticker),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
       },
+    );
+  }
+}
+
+class _StickerErrorBanner extends StatelessWidget {
+  const new({required this.message, required this.rejectCount});
+
+  final String message;
+  final int rejectCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return RejectShake(
+      triggerCount: rejectCount,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colorScheme.errorContainer,
+          borderRadius: const .all(.circular(16)),
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 14,
+            vertical: 10,
+          ),
+          child: SizedBox(
+            width: .infinity,
+            child: Text(
+              message,
+              style: TextStyle(color: colorScheme.onErrorContainer),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

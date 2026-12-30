@@ -40,12 +40,14 @@ class PacksScreen extends StatelessWidget {
             ),
           ];
 
+    final topInset = FloatingCategoryShell.topInsetOf(context);
+
     return FloatingCategoryShell(
       tabs: const [CategoryTab(label: 'All', count: 0)],
       selectedIndex: 0,
       onSelect: (_) {},
       child: GridView.builder(
-        padding: const .fromLTRB(16, floatingCategoryTopInset, 16, 108),
+        padding: EdgeInsetsDirectional.fromSTEB(16, topInset, 16, 108),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
           mainAxisSpacing: 12,

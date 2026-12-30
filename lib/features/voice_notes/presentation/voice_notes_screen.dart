@@ -124,6 +124,8 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
         ? all
         : all.where((m) => m.groupLabel == tabs[clampedTab].label).toList();
 
+    final topInset = FloatingCategoryShell.topInsetOf(context);
+
     return FloatingCategoryShell(
       tabs: tabs,
       selectedIndex: clampedTab,
@@ -146,11 +148,11 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
           child: Text('No voice notes found.'),
         ),
         AsyncData() => RefreshIndicator(
-          edgeOffset: floatingCategoryTopInset,
+          edgeOffset: topInset,
           onRefresh: () =>
               ref.read(mediaProvider(.voiceNotes).notifier).refresh(),
           child: ListView.separated(
-            padding: const .fromLTRB(16, floatingCategoryTopInset, 16, 108),
+            padding: EdgeInsetsDirectional.fromSTEB(16, topInset, 16, 108),
             itemCount: visible.length,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (_, index) {

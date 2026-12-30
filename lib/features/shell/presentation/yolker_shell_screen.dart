@@ -48,25 +48,19 @@ class _YolkerShellScreenState extends ConsumerState<YolkerShellScreen> {
         onSelect: _selectDestination,
         onOpenSettings: _openSettings,
       ),
-      body: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const .only(top: 10),
-          child: AnimatedSwitcher(
-            duration: transitionDuration,
-            child: switch (_destination) {
-              .stickers => const StickersScreen(key: ValueKey('dest_stickers')),
-              .packs => const PacksScreen(key: ValueKey('dest_packs')),
-              .statuses => const StatusesScreen(key: ValueKey('dest_statuses')),
-              .voiceNotes => const VoiceNotesScreen(
-                key: ValueKey('dest_voice_notes'),
-              ),
-              .videoNotes => const VideoNotesScreen(
-                key: ValueKey('dest_video_notes'),
-              ),
-            },
+      body: AnimatedSwitcher(
+        duration: transitionDuration,
+        child: switch (_destination) {
+          .stickers => const StickersScreen(key: ValueKey('dest_stickers')),
+          .packs => const PacksScreen(key: ValueKey('dest_packs')),
+          .statuses => const StatusesScreen(key: ValueKey('dest_statuses')),
+          .voiceNotes => const VoiceNotesScreen(
+            key: ValueKey('dest_voice_notes'),
           ),
-        ),
+          .videoNotes => const VideoNotesScreen(
+            key: ValueKey('dest_video_notes'),
+          ),
+        },
       ),
     );
   }

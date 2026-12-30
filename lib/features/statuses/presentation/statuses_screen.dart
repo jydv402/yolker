@@ -33,6 +33,8 @@ class _StatusesScreenState extends ConsumerState<StatusesScreen> {
       _ => all,
     };
 
+    final topInset = FloatingCategoryShell.topInsetOf(context);
+
     return FloatingCategoryShell(
       tabs: [
         CategoryTab(label: 'All', count: all.length),
@@ -59,11 +61,11 @@ class _StatusesScreenState extends ConsumerState<StatusesScreen> {
           child: Text('No statuses found.'),
         ),
         AsyncData() => RefreshIndicator(
-          edgeOffset: floatingCategoryTopInset,
+          edgeOffset: topInset,
           onRefresh: () =>
               ref.read(mediaProvider(.statuses).notifier).refresh(),
           child: GridView.builder(
-            padding: const .fromLTRB(16, floatingCategoryTopInset, 16, 108),
+            padding: EdgeInsetsDirectional.fromSTEB(16, topInset, 16, 108),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
               mainAxisSpacing: 10,
