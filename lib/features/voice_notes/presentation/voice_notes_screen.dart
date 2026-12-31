@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
 
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yolker/app_providers.dart';
 import 'package:yolker/core/media_file.dart';
 import 'package:yolker/core/result.dart';
 import 'package:yolker/features/media/presentation/media_notifier.dart';
+import 'package:yolker/services/media_caches.dart';
 import 'package:yolker/theme/haptic_theme.dart';
 import 'package:yolker/widgets/floating_category_pills.dart';
 
@@ -22,6 +25,8 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
   StreamSubscription<PlayerState>? _playerSub;
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<Duration?>? _durSub;
+
+  final Set<String> _requestedDurationUris = {};
 
   int _selectedTab = 0;
   String? _activeUri;
@@ -46,7 +51,14 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
       if (mounted) setState(() => _position = pos);
     });
     _durSub = _player.durationStream.listen((dur) {
-      if (mounted && dur != null) setState(() => _duration = dur);
+      if (!mounted || dur == null) return;
+      final activeUri = _activeUri;
+      if (activeUri != null && dur > .zero) {
+        ref
+            .read(voiceNoteDurationsProvider.notifier)
+            .setDuration(activeUri, dur);
+      }
+      setState(() => _duration = dur);
     });
   }
 
@@ -57,6 +69,40 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
     _durSub?.cancel().ignore();
     _player.dispose().ignore();
     super.dispose();
+  }
+
+  void _requestDuration(MediaFile item) {
+    if (ref.read(voiceNoteDurationsProvider).containsKey(item.uri) ||
+        !_requestedDurationUris.add(item.uri)) {
+      return;
+    }
+    ref
+        .read(voiceDurationPoolProvider)
+        .withResource(() => _loadDuration(item))
+        .ignore();
+  }
+
+  Future<void> _loadDuration(MediaFile item) async {
+    if (!mounted) return;
+    final staged = await ref
+        .read(mediaCacheServiceProvider)
+        .stageMedia(item.uri, item.extension);
+    if (!mounted) return;
+    if (staged case Ok(:final value)) {
+      final parsed = await Isolate.run(() => _readDuration(value));
+      if (!mounted || parsed == null) return;
+      ref
+          .read(voiceNoteDurationsProvider.notifier)
+          .setDuration(item.uri, parsed);
+    }
+  }
+
+  static Duration? _readDuration(String path) {
+    try {
+      return readMetadata(File(path)).duration;
+    } on Exception {
+      return null;
+    }
   }
 
   Future<void> _togglePlay(MediaFile item) async {
@@ -74,10 +120,10 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
     setState(() {
       _activeUri = item.uri;
       _position = .zero;
-      _duration = .zero;
+      _duration = ref.read(voiceNoteDurationsProvider)[item.uri] ?? .zero;
     });
     final staged = await ref
-        .read(nativeGatewayProvider)
+        .read(mediaCacheServiceProvider)
         .stageMedia(item.uri, item.extension);
     if (!mounted || _activeUri != item.uri) return;
     switch (staged) {
@@ -93,24 +139,10 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
     }
   }
 
-  static String _buildSubtitle(MediaFile item) {
-    final kb = (item.sizeBytes / 1024).toStringAsFixed(1);
-    return item.groupLabel.isNotEmpty
-        ? '$kb KB • ${item.groupLabel}'
-        : '$kb KB';
-  }
-
-  static String _formatDuration(Duration d) {
-    final m = d.inMinutes;
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final asyncState = ref.watch(mediaProvider(.voiceNotes));
+    final durationsByUri = ref.watch(voiceNoteDurationsProvider);
     final all = asyncState.value?.items ?? const <MediaFile>[];
     final weeks = asyncState.value?.weekGroups ?? const <(String, int)>[];
 
@@ -158,88 +190,177 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
             itemBuilder: (_, index) {
               final item = visible[index];
               final isCurrent = _activeUri == item.uri;
-              final isItemPlaying = isCurrent && _isPlaying;
-              final maxMs = _duration.inMilliseconds > 0
-                  ? _duration.inMilliseconds
-                  : 1;
-              final posMs = _position.inMilliseconds.clamp(0, maxMs);
+              final totalDuration = isCurrent && _duration > .zero
+                  ? _duration
+                  : durationsByUri[item.uri];
 
-              return DecoratedBox(
+              return _VoiceNoteCard(
                 key: ValueKey(item.uri),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainer,
-                  borderRadius: const .all(.circular(24)),
-                  border: .all(
-                    color: isCurrent
-                        ? colorScheme.primary
-                        : colorScheme.outlineVariant,
-                  ),
-                ),
-                child: Padding(
-                  padding: const .symmetric(horizontal: 14, vertical: 12),
-                  child: Column(
-                    mainAxisSize: .min,
-                    children: [
-                      Row(
-                        children: [
-                          IconButton.filled(
-                            onPressed: () => _togglePlay(item).ignore(),
-                            icon: Icon(
-                              isItemPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: .start,
-                              children: [
-                                Text(
-                                  item.displayName,
-                                  maxLines: 1,
-                                  overflow: .ellipsis,
-                                  style: textTheme.bodyMedium?.copyWith(
-                                    fontWeight: .w500,
-                                  ),
-                                ),
-                                Text(
-                                  _buildSubtitle(item),
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (isCurrent)
-                            Text(
-                              _formatDuration(_position),
-                              style: textTheme.labelSmall?.copyWith(
-                                color: colorScheme.primary,
-                                fontFeatures: const [.tabularFigures()],
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (isCurrent)
-                        Slider(
-                          value: posMs.toDouble(),
-                          max: maxMs.toDouble(),
-                          onChanged: _duration.inMilliseconds > 0
-                              ? (v) => _player
-                                    .seek(Duration(milliseconds: v.round()))
-                                    .ignore()
-                              : null,
-                        ),
-                    ],
-                  ),
-                ),
+                item: item,
+                isCurrent: isCurrent,
+                isPlaying: isCurrent && _isPlaying,
+                position: isCurrent ? _position : .zero,
+                playerDuration: isCurrent ? _duration : .zero,
+                totalDuration: totalDuration,
+                onRequestDuration: () => _requestDuration(item),
+                onTogglePlay: () => _togglePlay(item).ignore(),
+                onSeek: (duration) => _player.seek(duration).ignore(),
               );
             },
           ),
         ),
       },
+    );
+  }
+}
+
+class _VoiceNoteCard extends StatefulWidget {
+  const new({
+    required this.item,
+    required this.isCurrent,
+    required this.isPlaying,
+    required this.position,
+    required this.playerDuration,
+    required this.totalDuration,
+    required this.onRequestDuration,
+    required this.onTogglePlay,
+    required this.onSeek,
+    super.key,
+  });
+
+  final MediaFile item;
+  final bool isCurrent;
+  final bool isPlaying;
+  final Duration position;
+  final Duration playerDuration;
+  final Duration? totalDuration;
+  final VoidCallback onRequestDuration;
+  final VoidCallback onTogglePlay;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  State<_VoiceNoteCard> createState() => _VoiceNoteCardState();
+}
+
+class _VoiceNoteCardState extends State<_VoiceNoteCard> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onRequestDuration();
+  }
+
+  @override
+  void didUpdateWidget(_VoiceNoteCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.uri != widget.item.uri) {
+      widget.onRequestDuration();
+    }
+  }
+
+  static String _buildSubtitle(MediaFile item) {
+    final kb = (item.sizeBytes / 1024).toStringAsFixed(1);
+    return item.groupLabel.isNotEmpty
+        ? '$kb KB • ${item.groupLabel}'
+        : '$kb KB';
+  }
+
+  static String _formatDuration(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final total = widget.totalDuration;
+    final maxMs = widget.playerDuration.inMilliseconds > 0
+        ? widget.playerDuration.inMilliseconds
+        : 1;
+    final posMs = widget.position.inMilliseconds.clamp(0, maxMs);
+
+    final durationLabel = widget.isCurrent
+        ? (total != null && total > .zero
+              ? '${_formatDuration(widget.position)} / ${_formatDuration(total)}'
+              : _formatDuration(widget.position))
+        : (total != null ? _formatDuration(total) : null);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainer,
+        borderRadius: const .all(.circular(24)),
+        border: .all(
+          color: widget.isCurrent
+              ? colorScheme.primary
+              : colorScheme.outlineVariant,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
+        child: Column(
+          mainAxisSize: .min,
+          children: [
+            Row(
+              children: [
+                IconButton.filled(
+                  onPressed: widget.onTogglePlay,
+                  icon: Icon(
+                    widget.isPlaying
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: .start,
+                    children: [
+                      Text(
+                        widget.item.displayName,
+                        maxLines: 1,
+                        overflow: .ellipsis,
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontWeight: .w500,
+                        ),
+                      ),
+                      Text(
+                        _buildSubtitle(widget.item),
+                        style: textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (durationLabel != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    durationLabel,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: widget.isCurrent
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                      fontFeatures: const [.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (widget.isCurrent)
+              Slider(
+                value: posMs.toDouble(),
+                max: maxMs.toDouble(),
+                onChanged: widget.playerDuration.inMilliseconds > 0
+                    ? (v) => widget.onSeek(Duration(milliseconds: v.round()))
+                    : null,
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

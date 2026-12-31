@@ -1,13 +1,12 @@
 package com.jdmakes.yolker
 
 import android.content.ClipDescription
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -24,11 +23,9 @@ import io.flutter.embedding.android.FlutterTextureView
 import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.util.concurrent.Executors
+import java.io.File
 
 class YolkerImeService : InputMethodService() {
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val ioExecutor = Executors.newSingleThreadExecutor()
     private var flutterEngine: FlutterEngine? = null
     private var flutterView: FlutterView? = null
     private var inputContainer: FrameLayout? = null
@@ -38,8 +35,7 @@ class YolkerImeService : InputMethodService() {
     override fun onCreateInputView(): View {
         window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val engine = flutterEngine ?: createAndBindEngine()
-        // InputMethodService overwrites the root view's LayoutParams with MATCH_PARENT/WRAP_CONTENT,
-        // so enforce exact keyboard height in onMeasure instead of via LayoutParams.
+        // InputMethodService overwrites root LayoutParams, so enforce height in onMeasure.
         val container = object : FrameLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val desired = computeDesiredViewHeightPx()
@@ -52,7 +48,7 @@ class YolkerImeService : InputMethodService() {
             }
         }
         val view = FlutterView(this, FlutterTextureView(this))
-        // Attach synchronously with engine creation so SettingsChannel sends font config before warm-up layout.
+        // Attach synchronously so SettingsChannel sends font config before warm-up layout.
         view.attachToFlutterEngine(engine)
         container.addView(
             view,
@@ -85,40 +81,26 @@ class YolkerImeService : InputMethodService() {
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "hasFolderAccess" -> {
-                        val treeUri = call.argument<String>("treeUri") ?: return@setMethodCallHandler result.success(false)
-                        runIo(result) { PlatformBridge.hasFolderAccess(applicationContext, treeUri) }
-                    }
-                    "listStickers" -> {
-                        val treeUri = call.argument<String>("treeUri") ?: return@setMethodCallHandler result.success(emptyList<Map<String, Any>>())
-                        runIo(result) { PlatformBridge.listStickers(applicationContext, treeUri) }
-                    }
-                    "stageSticker" -> {
-                        val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success(null)
-                        runIo(result) { PlatformBridge.stageStickerToCache(applicationContext, uri)?.absolutePath }
-                    }
-                    "prewarmSticker" -> {
-                        val uri = call.argument<String>("uri")
-                        if (uri != null) StickerNormalizer.prewarm(applicationContext, uri)
-                        result.success(null)
-                    }
-                    "supportsGif" -> {
-                        result.success(supportsGifMime(currentInputEditorInfo))
-                    }
-                    "commitSticker" -> {
-                        val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success("file_unavailable")
-                        handleCommitSticker(uri, result)
-                    }
-                    "commitStickerAsGif" -> {
-                        val uri = call.argument<String>("uri") ?: return@setMethodCallHandler result.success("file_unavailable")
-                        handleCommitGif(uri, result)
+                    "supportsGif" -> result.success(supportsGifMime(currentInputEditorInfo))
+                    "targetStickerMime" -> result.success(resolveTargetMime(currentInputEditorInfo))
+                    "commitFile" -> {
+                        val path = call.argument<String>("path")
+                        val mimeType = call.argument<String>("mimeType")
+                        val label = call.argument<String>("label") ?: "Sticker"
+                        if (path.isNullOrEmpty() || mimeType.isNullOrEmpty()) {
+                            result.success("file_unavailable")
+                        } else {
+                            result.success(commitFileWithMime(File(path), mimeType, label))
+                        }
                     }
                     "switchKeyboard" -> {
                         switchKeyboard()
                         result.success(null)
                     }
                     "openApp" -> {
-                        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        startActivity(
+                            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -136,7 +118,6 @@ class YolkerImeService : InputMethodService() {
         isCandidatesOnly: Boolean,
     ) {
         super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
-        // Keep the IME window wrapped to our measured height (never a full-screen overlay).
         win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
@@ -156,9 +137,6 @@ class YolkerImeService : InputMethodService() {
         val decorHeight = decor.height
         if (decorHeight <= 0) return
 
-        // AOSP LatinIME / FlorisBoard contract: use the measured container's Y position in the window
-        // so contentTopInsets accounts for any system IME nav bar below container too,
-        // telling host apps to resize (adjustResize / WindowInsets.Type.ime()).
         val loc = IntArray(2)
         container.getLocationInWindow(loc)
         val contentTop = if (container.height > 0) {
@@ -170,7 +148,6 @@ class YolkerImeService : InputMethodService() {
         outInsets.contentTopInsets = contentTop
         outInsets.visibleTopInsets = contentTop
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
-
         Log.d(
             TAG,
             "onComputeInsets decorH=$decorHeight containerH=${container.height} " +
@@ -195,60 +172,23 @@ class YolkerImeService : InputMethodService() {
 
     private fun computeDesiredViewHeightPx(): Int {
         bottomInsetPx = readNavBarBottomInset(inputContainer)
-        return (PlatformBridge.readKeyboardHeightDp(applicationContext) * resources.displayMetrics.density).toInt() + bottomInsetPx
+        return (readKeyboardHeightDp() * resources.displayMetrics.density).toInt() + bottomInsetPx
     }
 
-    /**
-     * Stages bytes on the IO thread, then reads EditorInfo/InputConnection and
-     * invokes commitContent strictly on the main thread (matches Gboard / Android IME contract).
-     */
-    private fun handleCommitSticker(uriString: String, result: MethodChannel.Result) {
-        val targetMime = resolveTargetMime(currentInputEditorInfo)
-        if (targetMime == null) {
-            result.success("unsupported")
-            return
-        }
-        ioExecutor.execute {
-            val stagedFile = PlatformBridge.stageStickerForCommit(applicationContext, uriString)
-            val finalFile = if (stagedFile != null && targetMime == MIME_WA_STICKER) {
-                StickerNormalizer.getOrNormalizeForCommit(applicationContext, uriString, stagedFile)
-            } else {
-                stagedFile
+    private fun readKeyboardHeightDp(): Int {
+        val prefs = getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
+        val raw = runCatching { prefs.getLong(KEY_KEYBOARD_HEIGHT, DEFAULT_KEYBOARD_HEIGHT_DP.toLong()).toInt() }
+            .getOrElse {
+                runCatching { prefs.getInt(KEY_KEYBOARD_HEIGHT, DEFAULT_KEYBOARD_HEIGHT_DP) }
+                    .getOrDefault(DEFAULT_KEYBOARD_HEIGHT_DP)
             }
-            mainHandler.post {
-                if (finalFile == null) {
-                    result.success("file_unavailable")
-                    return@post
-                }
-                result.success(commitStagedFile(finalFile))
-            }
-        }
+        return raw.coerceIn(240, 420)
     }
 
     private fun supportsGifMime(editorInfo: EditorInfo?): Boolean {
         editorInfo ?: return false
         return EditorInfoCompat.getContentMimeTypes(editorInfo)
             .any { ClipDescription.compareMimeTypes(it.trim(), MIME_GIF) }
-    }
-
-    private fun handleCommitGif(uriString: String, result: MethodChannel.Result) {
-        if (!supportsGifMime(currentInputEditorInfo)) {
-            result.success("unsupported")
-            return
-        }
-        ioExecutor.execute {
-            val stagedWebp = PlatformBridge.stageStickerForCommit(applicationContext, uriString)
-            val gifFile = stagedWebp?.let {
-                StickerNormalizer.convertToGifForCommit(applicationContext, uriString, it)
-            }
-            mainHandler.post {
-                if (gifFile == null) {
-                    result.success("file_unavailable")
-                    return@post
-                }
-                result.success(commitFileWithMime(gifFile, MIME_GIF, "Sticker GIF"))
-            }
-        }
     }
 
     private fun resolveTargetMime(editorInfo: EditorInfo?): String? {
@@ -261,16 +201,7 @@ class YolkerImeService : InputMethodService() {
         }
     }
 
-    private fun commitStagedFile(stagedFile: java.io.File): String {
-        val activeMime = resolveTargetMime(currentInputEditorInfo) ?: return "unsupported"
-        return commitFileWithMime(stagedFile, activeMime, "Sticker")
-    }
-
-    private fun commitFileWithMime(
-        file: java.io.File,
-        mimeType: String,
-        label: String,
-    ): String {
+    private fun commitFileWithMime(file: File, mimeType: String, label: String): String {
         val editorInfo = currentInputEditorInfo ?: return "unsupported"
         val ic = currentInputConnection ?: return "unsupported"
         val contentUri = runCatching {
@@ -305,17 +236,6 @@ class YolkerImeService : InputMethodService() {
         }
     }
 
-    private fun runIo(result: MethodChannel.Result, block: () -> Any?) {
-        ioExecutor.execute {
-            try {
-                val value = block()
-                mainHandler.post { result.success(value) }
-            } catch (t: Throwable) {
-                mainHandler.post { result.error("io_error", t.message, null) }
-            }
-        }
-    }
-
     override fun onDestroy() {
         flutterView?.detachFromFlutterEngine()
         flutterView = null
@@ -324,7 +244,6 @@ class YolkerImeService : InputMethodService() {
         channel = null
         flutterEngine?.destroy()
         flutterEngine = null
-        ioExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -334,5 +253,8 @@ class YolkerImeService : InputMethodService() {
         const val MIME_WA_STICKER = "image/webp.wasticker"
         const val MIME_WEBP = "image/webp"
         const val MIME_GIF = "image/gif"
+        const val FLUTTER_PREFS = "FlutterSharedPreferences"
+        const val KEY_KEYBOARD_HEIGHT = "flutter.keyboard_height_dp"
+        const val DEFAULT_KEYBOARD_HEIGHT_DP = 330
     }
 }

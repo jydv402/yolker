@@ -1,14 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yolker/app_providers.dart';
 import 'package:yolker/core/media_file.dart';
-import 'package:yolker/core/result.dart';
 import 'package:yolker/features/media/presentation/media_notifier.dart';
-import 'package:yolker/theme/haptic_theme.dart';
-import 'package:yolker/theme/motion_widgets.dart';
 import 'package:yolker/widgets/floating_category_pills.dart';
+import 'package:yolker/widgets/media_thumbnail_tile.dart';
 import 'package:yolker/widgets/media_viewer_sheet.dart';
 
 class StatusesScreen extends ConsumerStatefulWidget {
@@ -74,7 +69,7 @@ class _StatusesScreenState extends ConsumerState<StatusesScreen> {
             itemCount: visible.length,
             itemBuilder: (_, index) {
               final item = visible[index];
-              return _StatusTile(
+              return MediaThumbnailTile(
                 key: ValueKey(item.uri),
                 media: item,
                 onTap: () => showModalBottomSheet<void>(
@@ -89,78 +84,6 @@ class _StatusesScreenState extends ConsumerState<StatusesScreen> {
           ),
         ),
       },
-    );
-  }
-}
-
-class _StatusTile extends ConsumerStatefulWidget {
-  const new({required this.media, required this.onTap, super.key});
-
-  final MediaFile media;
-  final VoidCallback onTap;
-
-  @override
-  ConsumerState<_StatusTile> createState() => _StatusTileState();
-}
-
-class _StatusTileState extends ConsumerState<_StatusTile> {
-  String? _filePath;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.media.kind == .image) {
-      ref
-          .read(nativeGatewayProvider)
-          .stageMedia(widget.media.uri, widget.media.extension)
-          .then((result) {
-            if (!mounted) return;
-            if (result case Ok(:final value)) {
-              setState(() => _filePath = value);
-            }
-          })
-          .ignore();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final haptics = HapticTheme.of(context);
-    final path = _filePath;
-
-    return PressableScale(
-      onTap: () {
-        fireHaptic(ref, haptics.select);
-        widget.onTap();
-      },
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainer,
-          borderRadius: const .all(.circular(24)),
-          border: .all(color: colorScheme.outlineVariant),
-        ),
-        child: ClipRRect(
-          borderRadius: const .all(.circular(24)),
-          child: widget.media.kind == .video
-              ? Center(
-                  child: Icon(
-                    Icons.play_circle_fill_rounded,
-                    size: 40,
-                    color: colorScheme.primary,
-                  ),
-                )
-              : path != null
-              ? Image.file(
-                  File(path),
-                  fit: .cover,
-                  cacheWidth: 260,
-                  errorBuilder: (_, _, _) =>
-                      const Icon(Icons.broken_image_rounded),
-                )
-              : const SizedBox.shrink(),
-        ),
-      ),
     );
   }
 }

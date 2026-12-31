@@ -2,9 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yolker/core/media_file.dart';
 import 'package:yolker/features/media/presentation/media_notifier.dart';
-import 'package:yolker/theme/haptic_theme.dart';
-import 'package:yolker/theme/motion_widgets.dart';
 import 'package:yolker/widgets/floating_category_pills.dart';
+import 'package:yolker/widgets/media_thumbnail_tile.dart';
 import 'package:yolker/widgets/media_viewer_sheet.dart';
 
 class VideoNotesScreen extends ConsumerStatefulWidget {
@@ -19,9 +18,6 @@ class _VideoNotesScreenState extends ConsumerState<VideoNotesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final haptics = HapticTheme.of(context);
     final asyncState = ref.watch(mediaProvider(.videoNotes));
     final all = asyncState.value?.items ?? const <MediaFile>[];
     final weeks = asyncState.value?.weekGroups ?? const <(String, int)>[];
@@ -73,47 +69,16 @@ class _VideoNotesScreenState extends ConsumerState<VideoNotesScreen> {
             itemCount: visible.length,
             itemBuilder: (_, index) {
               final item = visible[index];
-              return PressableScale(
+              return MediaThumbnailTile(
                 key: ValueKey(item.uri),
-                onTap: () {
-                  fireHaptic(ref, haptics.select);
-                  showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    useSafeArea: true,
-                    showDragHandle: true,
-                    builder: (_) => MediaViewerSheet(media: item),
-                  ).ignore();
-                },
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainer,
-                    borderRadius: const .all(.circular(24)),
-                    border: .all(color: colorScheme.outlineVariant),
-                  ),
-                  child: Padding(
-                    padding: const .all(10),
-                    child: Column(
-                      mainAxisAlignment: .center,
-                      children: [
-                        Icon(
-                          Icons.play_circle_fill_rounded,
-                          size: 36,
-                          color: colorScheme.primary,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          item.groupLabel.isEmpty ? 'Video' : item.groupLabel,
-                          maxLines: 1,
-                          overflow: .ellipsis,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                media: item,
+                onTap: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  showDragHandle: true,
+                  builder: (_) => MediaViewerSheet(media: item),
+                ).ignore(),
               );
             },
           ),

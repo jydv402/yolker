@@ -1,3 +1,4 @@
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/services.dart';
 
 import 'package:yolker/core/app_failure.dart';
@@ -5,9 +6,18 @@ import 'package:yolker/core/media_file.dart';
 import 'package:yolker/core/result.dart';
 import 'package:yolker/core/sticker.dart';
 import 'package:yolker/services/native_gateway.dart';
+import 'package:yolker/services/saf_media_service.dart';
+import 'package:yolker/services/sticker_normalizer_service.dart';
 
 final class MethodChannelNativeGateway implements NativeGateway {
-  new(this._channel);
+  new(
+    this._channel, {
+    SafMediaService? safMediaService,
+    StickerNormalizerService? normalizerService,
+  }) : _saf = safMediaService ?? SafMediaService(),
+       _normalizer =
+           normalizerService ??
+           StickerNormalizerService(safMediaService ?? SafMediaService());
 
   factory app() =>
       MethodChannelNativeGateway(const MethodChannel(_appChannelName));
@@ -17,9 +27,12 @@ final class MethodChannelNativeGateway implements NativeGateway {
 
   static const _appChannelName = 'com.jdmakes.yolker/native';
   static const _imeChannelName = 'com.jdmakes.yolker/ime';
+  static const _mimeWaSticker = 'image/webp.wasticker';
+  static const _mimeGif = 'image/gif';
 
   final MethodChannel _channel;
-  final Map<String, String> _stagedPathsByUri = {};
+  final SafMediaService _saf;
+  final StickerNormalizerService _normalizer;
 
   @override
   void setOnShowHandler(void Function({required bool supportsGif})? onShow) {
@@ -37,154 +50,33 @@ final class MethodChannelNativeGateway implements NativeGateway {
   }
 
   @override
-  Future<Result<String, AppFailure>> pickMediaFolder() async {
-    try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>(
-        'pickMediaFolder',
-      );
-      final status = raw?['status'] as String?;
-      final detail = raw?['detail'] as String?;
-      return switch (status) {
-        'ok' when raw?['uri'] is String => Ok(raw!['uri'] as String),
-        'wrong_folder' => Err(WrongFolderFailure(detail)),
-        'missing_subfolders' => Err(MissingSubfoldersFailure(detail)),
-        'cancelled' => const Err(FolderCancelledFailure()),
-        'permission_failed' => Err(PermissionFailure(detail)),
-        _ => Err(PlatformIoFailure(detail)),
-      };
-    } on PlatformException catch (e) {
-      return Err(PlatformIoFailure(e.message));
-    }
-  }
+  Future<Result<String, AppFailure>> pickMediaFolder() =>
+      _saf.pickMediaFolder();
 
   @override
-  Future<Result<bool, AppFailure>> hasFolderAccess(String treeUri) async {
-    try {
-      final value = await _channel.invokeMethod<bool>('hasFolderAccess', {
-        'treeUri': treeUri,
-      });
-      return Ok(value ?? false);
-    } on PlatformException catch (e) {
-      return Err(PlatformIoFailure(e.message));
-    }
-  }
+  Future<Result<bool, AppFailure>> hasFolderAccess(String treeUri) =>
+      _saf.hasFolderAccess(treeUri);
 
   @override
-  Future<Result<List<Sticker>, AppFailure>> listStickers(String treeUri) async {
-    try {
-      final raw = await _channel.invokeListMethod<Object?>('listStickers', {
-        'treeUri': treeUri,
-      });
-      final stickers = <Sticker>[];
-      if (raw != null) {
-        for (final entry in raw) {
-          if (entry is! Map) continue;
-          final uri = entry['uri'];
-          final name = entry['displayName'];
-          final mod = entry['lastModifiedMs'];
-          if (uri is String && name is String && mod is int) {
-            stickers.add(
-              Sticker(uri: uri, displayName: name, lastModifiedMs: mod),
-            );
-          }
-        }
-      }
-      return Ok(stickers);
-    } on PlatformException catch (e) {
-      return Err(PlatformIoFailure(e.message));
-    }
-  }
+  Future<Result<List<Sticker>, AppFailure>> listStickers(String treeUri) =>
+      _saf.listStickers(treeUri);
 
   @override
   Future<Result<List<MediaFile>, AppFailure>> listMedia(
     String treeUri,
     MediaFolder folder,
-  ) async {
-    try {
-      final raw = await _channel.invokeListMethod<Object?>('listMedia', {
-        'treeUri': treeUri,
-        'folder': folder.channelName,
-      });
-      final items = <MediaFile>[];
-      if (raw != null) {
-        for (final entry in raw) {
-          if (entry is! Map) continue;
-          final uri = entry['uri'];
-          final name = entry['displayName'];
-          final kindRaw = entry['kind'];
-          final size = entry['sizeBytes'];
-          final mod = entry['lastModifiedMs'];
-          final group = entry['groupLabel'];
-          if (uri is! String ||
-              name is! String ||
-              size is! int ||
-              mod is! int) {
-            continue;
-          }
-          final kind = switch (kindRaw) {
-            'image' => MediaKind.image,
-            'video' => MediaKind.video,
-            'audio' => MediaKind.audio,
-            _ => MediaKind.image,
-          };
-          items.add(
-            MediaFile(
-              uri: uri,
-              displayName: name,
-              kind: kind,
-              sizeBytes: size,
-              lastModifiedMs: mod,
-              groupLabel: group is String ? group : '',
-            ),
-          );
-        }
-      }
-      return Ok(items);
-    } on PlatformException catch (e) {
-      return Err(PlatformIoFailure(e.message));
-    }
-  }
+  ) => _saf.listMedia(treeUri, folder);
 
   @override
-  Future<Result<String, AppFailure>> stageMedia(String uri, String ext) async {
-    final cached = _stagedPathsByUri[uri];
-    if (cached != null) return Ok(cached);
-    try {
-      final path = await _channel.invokeMethod<String>('stageMedia', {
-        'uri': uri,
-        'ext': ext,
-      });
-      if (path == null || path.isEmpty) {
-        return const Err(FileUnavailableFailure());
-      }
-      _stagedPathsByUri[uri] = path;
-      return Ok(path);
-    } on PlatformException catch (e) {
-      return Err(PlatformIoFailure(e.message));
-    }
-  }
+  Future<Result<String, AppFailure>> stageSticker(String uri) =>
+      _saf.stageSticker(uri);
 
   @override
-  Future<Result<String, AppFailure>> stageSticker(String uri) async {
-    final cached = _stagedPathsByUri[uri];
-    if (cached != null) return Ok(cached);
-    try {
-      final path = await _channel.invokeMethod<String>('stageSticker', {
-        'uri': uri,
-      });
-      if (path == null || path.isEmpty) {
-        return const Err(FileUnavailableFailure());
-      }
-      _stagedPathsByUri[uri] = path;
-      return Ok(path);
-    } on PlatformException catch (e) {
-      return Err(PlatformIoFailure(e.message));
-    }
-  }
+  Future<Result<String, AppFailure>> stageMedia(String uri, String ext) =>
+      _saf.stageMedia(uri, ext);
 
   @override
-  Future<void> prewarmSticker(String uri) =>
-      _channel.invokeMethod<void>('prewarmSticker', {'uri': uri});
+  Future<void> prewarmSticker(String uri) => _normalizer.prewarm(uri);
 
   @override
   Future<Result<bool, AppFailure>> checkImeEnabled() async {
@@ -198,7 +90,8 @@ final class MethodChannelNativeGateway implements NativeGateway {
 
   @override
   Future<void> openImeSettings() =>
-      _channel.invokeMethod<void>('openImeSettings');
+      const AndroidIntent(action: 'android.settings.INPUT_METHOD_SETTINGS')
+          .launch();
 
   @override
   Future<void> showImePicker() => _channel.invokeMethod<void>('showImePicker');
@@ -214,16 +107,69 @@ final class MethodChannelNativeGateway implements NativeGateway {
   }
 
   @override
-  Future<Result<void, AppFailure>> commitSticker(String uri) =>
-      _commit('commitSticker', uri);
+  Future<Result<void, AppFailure>> commitSticker(String uri) async {
+    final targetMime = await _resolveTargetStickerMime();
+    if (targetMime == null) return const Err(UnsupportedFieldFailure());
+
+    final staged = await _saf.stageForCommit(uri);
+    final String stagedPath;
+    switch (staged) {
+      case Ok(:final value):
+        stagedPath = value;
+      case Err(:final failure):
+        return Err(failure);
+    }
+    final finalPath = targetMime == _mimeWaSticker
+        ? await _normalizer.getOrNormalizeForCommit(uri, stagedPath)
+        : stagedPath;
+    return await _commitFile(
+      path: finalPath,
+      mimeType: targetMime,
+      label: 'Sticker',
+    );
+  }
 
   @override
-  Future<Result<void, AppFailure>> commitStickerAsGif(String uri) =>
-      _commit('commitStickerAsGif', uri);
+  Future<Result<void, AppFailure>> commitStickerAsGif(String uri) async {
+    if (!await checkSupportsGif()) {
+      return const Err(UnsupportedFieldFailure());
+    }
+    final staged = await _saf.stageForCommit(uri);
+    final String stagedPath;
+    switch (staged) {
+      case Ok(:final value):
+        stagedPath = value;
+      case Err(:final failure):
+        return Err(failure);
+    }
+    final gifPath = await _normalizer.convertToGifForCommit(uri, stagedPath);
+    if (gifPath == null) return const Err(FileUnavailableFailure());
+    return await _commitFile(
+      path: gifPath,
+      mimeType: _mimeGif,
+      label: 'Sticker GIF',
+    );
+  }
 
-  Future<Result<void, AppFailure>> _commit(String method, String uri) async {
+  Future<String?> _resolveTargetStickerMime() async {
     try {
-      final outcome = await _channel.invokeMethod<String>(method, {'uri': uri});
+      return await _channel.invokeMethod<String>('targetStickerMime');
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<Result<void, AppFailure>> _commitFile({
+    required String path,
+    required String mimeType,
+    required String label,
+  }) async {
+    try {
+      final outcome = await _channel.invokeMethod<String>('commitFile', {
+        'path': path,
+        'mimeType': mimeType,
+        'label': label,
+      });
       return switch (outcome) {
         'committed' => const Ok(null),
         'unsupported' => const Err(UnsupportedFieldFailure()),

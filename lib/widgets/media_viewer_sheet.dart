@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
-import 'package:yolker/app_providers.dart';
 import 'package:yolker/core/media_file.dart';
 import 'package:yolker/core/result.dart';
+import 'package:yolker/services/media_caches.dart';
 import 'package:yolker/theme/haptic_theme.dart';
 
 class MediaViewerSheet extends ConsumerStatefulWidget {
@@ -30,7 +30,7 @@ class _MediaViewerSheetState extends ConsumerState<MediaViewerSheet> {
 
   Future<void> _load() async {
     final result = await ref
-        .read(nativeGatewayProvider)
+        .read(mediaCacheServiceProvider)
         .stageMedia(widget.media.uri, widget.media.extension);
     if (!mounted) return;
     switch (result) {

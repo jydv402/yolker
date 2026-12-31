@@ -1,5 +1,4 @@
 #include <android/log.h>
-#include <jni.h>
 
 #include <algorithm>
 #include <atomic>
@@ -428,51 +427,33 @@ std::vector<uint8_t> DownscaleIfLarger(const uint8_t* src, int src_w, int src_h,
 
 }  // namespace
 
-extern "C" JNIEXPORT jint JNICALL
-Java_com_jdmakes_yolker_StickerNormalizer_nativeConvertWebpToGif(
-    JNIEnv* env,
-    jobject /* thiz */,
-    jstring input_path_j,
-    jstring output_path_j
+extern "C" __attribute__((visibility("default"))) int32_t
+yolker_convert_webp_to_gif(
+    const char* input_path,
+    const char* output_path
 ) {
     const auto t0 = std::chrono::steady_clock::now();
-    if (input_path_j == nullptr || output_path_j == nullptr) return kStatusError;
-    const char* input_path = env->GetStringUTFChars(input_path_j, nullptr);
-    const char* output_path = env->GetStringUTFChars(output_path_j, nullptr);
-    if (input_path == nullptr || output_path == nullptr) {
-        if (input_path != nullptr) env->ReleaseStringUTFChars(input_path_j, input_path);
-        if (output_path != nullptr) env->ReleaseStringUTFChars(output_path_j, output_path);
-        return kStatusError;
-    }
-
-    auto release = [&]() {
-        env->ReleaseStringUTFChars(input_path_j, input_path);
-        env->ReleaseStringUTFChars(output_path_j, output_path);
-    };
+    if (input_path == nullptr || output_path == nullptr) return kStatusError;
 
     std::vector<uint8_t> input_bytes;
     if (!ReadFileBytes(input_path, &input_bytes)) {
-        release();
         return kStatusError;
     }
 
     WebPData data = {input_bytes.data(), input_bytes.size()};
     WebPAnimDecoderOptions dec_options;
     if (!WebPAnimDecoderOptionsInit(&dec_options)) {
-        release();
         return kStatusError;
     }
     dec_options.color_mode = MODE_RGBA;
     WebPAnimDecoder* dec = WebPAnimDecoderNew(&data, &dec_options);
     if (dec == nullptr) {
-        release();
         return kStatusError;
     }
 
     WebPAnimInfo info;
     if (!WebPAnimDecoderGetInfo(dec, &info) || info.canvas_width == 0 || info.canvas_height == 0) {
         WebPAnimDecoderDelete(dec);
-        release();
         return kStatusError;
     }
 
@@ -578,67 +559,44 @@ Java_com_jdmakes_yolker_StickerNormalizer_nativeConvertWebpToGif(
         status = kStatusNormalized;
     }
 
-    release();
     return status;
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_jdmakes_yolker_StickerNormalizer_nativeCancelOlderThan(
-    JNIEnv* /* env */,
-    jobject /* thiz */,
-    jlong generation
-) {
+extern "C" __attribute__((visibility("default"))) void
+yolker_cancel_older_than(int64_t generation) {
     int64_t cur = g_cancel_generation.load(std::memory_order_relaxed);
     while (generation > cur && !g_cancel_generation.compare_exchange_weak(cur, generation)) {
     }
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_com_jdmakes_yolker_StickerNormalizer_nativeNormalizeForWhatsApp(
-    JNIEnv* env,
-    jobject /* thiz */,
-    jstring input_path_j,
-    jstring output_path_j,
-    jlong cancel_token
+extern "C" __attribute__((visibility("default"))) int32_t
+yolker_normalize_for_whatsapp(
+    const char* input_path,
+    const char* output_path,
+    int64_t cancel_token
 ) {
     const auto t0 = std::chrono::steady_clock::now();
-    if (input_path_j == nullptr || output_path_j == nullptr) return kStatusError;
-    const char* input_path = env->GetStringUTFChars(input_path_j, nullptr);
-    const char* output_path = env->GetStringUTFChars(output_path_j, nullptr);
-    if (input_path == nullptr || output_path == nullptr) {
-        if (input_path != nullptr) env->ReleaseStringUTFChars(input_path_j, input_path);
-        if (output_path != nullptr) env->ReleaseStringUTFChars(output_path_j, output_path);
-        return kStatusError;
-    }
-
-    auto release = [&]() {
-        env->ReleaseStringUTFChars(input_path_j, input_path);
-        env->ReleaseStringUTFChars(output_path_j, output_path);
-    };
+    if (input_path == nullptr || output_path == nullptr) return kStatusError;
 
     std::vector<uint8_t> input_bytes;
     if (!ReadFileBytes(input_path, &input_bytes)) {
-        release();
         return kStatusError;
     }
 
     WebPData data = {input_bytes.data(), input_bytes.size()};
     WebPAnimDecoderOptions dec_options;
     if (!WebPAnimDecoderOptionsInit(&dec_options)) {
-        release();
         return kStatusError;
     }
     dec_options.color_mode = MODE_RGBA;
     WebPAnimDecoder* dec = WebPAnimDecoderNew(&data, &dec_options);
     if (dec == nullptr) {
-        release();
         return kStatusError;
     }
 
     WebPAnimInfo info;
     if (!WebPAnimDecoderGetInfo(dec, &info)) {
         WebPAnimDecoderDelete(dec);
-        release();
         return kStatusError;
     }
 
@@ -648,7 +606,6 @@ Java_com_jdmakes_yolker_StickerNormalizer_nativeNormalizeForWhatsApp(
         info.canvas_height == kTargetSize &&
         input_bytes.size() <= max_bytes) {
         WebPAnimDecoderDelete(dec);
-        release();
         return kStatusAlreadyOk;
     }
 
@@ -674,11 +631,9 @@ Java_com_jdmakes_yolker_StickerNormalizer_nativeNormalizeForWhatsApp(
     WebPAnimDecoderDelete(dec);
 
     if (cancelled) {
-        release();
         return kStatusCancelled;
     }
     if (frames.empty()) {
-        release();
         return kStatusError;
     }
 
@@ -730,7 +685,6 @@ Java_com_jdmakes_yolker_StickerNormalizer_nativeNormalizeForWhatsApp(
     }
 
     if (cancelled) {
-        release();
         return kStatusCancelled;
     }
 
@@ -754,6 +708,5 @@ Java_com_jdmakes_yolker_StickerNormalizer_nativeNormalizeForWhatsApp(
         status = found_within_budget ? kStatusNormalized : kStatusOverBudget;
     }
 
-    release();
     return status;
 }
