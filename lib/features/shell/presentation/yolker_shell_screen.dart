@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yolker/app_providers.dart';
 import 'package:yolker/core/app_destination.dart';
 import 'package:yolker/features/packs/presentation/packs_screen.dart';
 import 'package:yolker/features/settings/presentation/settings_screen.dart';
@@ -20,6 +21,30 @@ class YolkerShellScreen extends ConsumerStatefulWidget {
 
 class _YolkerShellScreenState extends ConsumerState<YolkerShellScreen> {
   AppDestination _destination = .stickers;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _syncCrossEngineData);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  // Re-query Drift streams on resume so likes/recents written by the IME
+  // engine show up immediately in the main app.
+  void _syncCrossEngineData() {
+    if (!mounted) return;
+    ref
+      ..invalidate(likedStickerKeysOrderedProvider)
+      ..invalidate(likedStickerKeysProvider)
+      ..invalidate(recentStickerKeysProvider)
+      ..invalidate(stickerPacksProvider);
+  }
 
   void _selectDestination(AppDestination next) {
     if (_destination == next) return;

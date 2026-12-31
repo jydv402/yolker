@@ -8,6 +8,7 @@ import 'package:yolker/core/result.dart';
 import 'package:yolker/core/sticker.dart';
 import 'package:yolker/core/webp_metadata_parser.dart';
 import 'package:yolker/theme/haptic_theme.dart';
+import 'package:yolker/widgets/pack_picker_sheet.dart';
 
 Future<WebpMetadata> _readAndParseWebp(String path) async {
   final bytes = await File(path).readAsBytes();
@@ -15,9 +16,10 @@ Future<WebpMetadata> _readAndParseWebp(String path) async {
 }
 
 class StickerPreviewSheet extends ConsumerStatefulWidget {
-  const new({required this.sticker, super.key});
+  const new({required this.sticker, this.onRemoveFromPack, super.key});
 
   final Sticker sticker;
+  final VoidCallback? onRemoveFromPack;
 
   @override
   ConsumerState<StickerPreviewSheet> createState() =>
@@ -57,6 +59,16 @@ class _StickerPreviewSheetState extends ConsumerState<StickerPreviewSheet> {
     final metadata = _metadata;
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
+    final stickerKey = widget.sticker.displayName;
+    final isLiked = ref.watch(
+      likedStickerKeysProvider.select(
+        (async) => async.value?.contains(stickerKey) ?? false,
+      ),
+    );
+    final packCount = ref.watch(
+      stickerPackIdsProvider(stickerKey)
+          .select((async) => async.value?.length ?? 0),
+    );
 
     return DraggableScrollableSheet(
       expand: false,
@@ -91,6 +103,70 @@ class _StickerPreviewSheetState extends ConsumerState<StickerPreviewSheet> {
             textAlign: .center,
             style: textTheme.titleSmall,
           ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: () {
+                    fireHaptic(ref, haptics.commit);
+                    ref
+                        .read(stickerLibraryRepositoryProvider)
+                        .toggleLike(stickerKey)
+                        .ignore();
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: isLiked
+                        ? colorScheme.primaryContainer
+                        : null,
+                    foregroundColor: isLiked
+                        ? colorScheme.onPrimaryContainer
+                        : null,
+                  ),
+                  icon: Icon(
+                    isLiked
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: isLiked ? colorScheme.primary : null,
+                  ),
+                  label: Text(isLiked ? 'Liked' : 'Like'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    fireHaptic(ref, haptics.select);
+                    PackPickerSheet.show(
+                      context,
+                      stickerKeys: [stickerKey],
+                      isBulkMode: false,
+                    ).ignore();
+                  },
+                  icon: const Icon(Icons.collections_bookmark_outlined),
+                  label: Text(packCount > 0 ? 'Packs ($packCount)' : 'Packs'),
+                ),
+              ),
+            ],
+          ),
+          if (widget.onRemoveFromPack case final onRemove?) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () {
+                fireHaptic(ref, haptics.commit);
+                Navigator.of(context).pop();
+                onRemove();
+              },
+              icon: Icon(
+                Icons.playlist_remove_rounded,
+                color: colorScheme.error,
+              ),
+              label: Text(
+                'Remove from pack',
+                style: TextStyle(color: colorScheme.error),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           DecoratedBox(
             decoration: BoxDecoration(

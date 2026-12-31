@@ -14,6 +14,35 @@ enum CommitOutcome { idle, committed, rejected }
 
 enum CommittingMode { none, sticker, gif }
 
+@immutable
+sealed class KeyboardFilter {
+  const new();
+}
+
+final class AllFilter extends KeyboardFilter {
+  const new();
+}
+
+final class FavoritesFilter extends KeyboardFilter {
+  const new();
+}
+
+final class RecentsFilter extends KeyboardFilter {
+  const new();
+}
+
+final class PackFilter extends KeyboardFilter {
+  const new(this.packId);
+  final String packId;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is PackFilter && other.packId == packId;
+
+  @override
+  int get hashCode => packId.hashCode;
+}
+
 Future<bool> _readIsAnimatedWebp(String path) async {
   final bytes = await File(path).readAsBytes();
   return WebpMetadataParser.parse(bytes).isAnimated;
@@ -25,6 +54,7 @@ class KeyboardState {
     required this.hasFolderAccess,
     required this.stickers,
     required this.keyboardHeightDp,
+    this.selectedFilter = const AllFilter(),
     this.isScanning = false,
     this.selectedSticker,
     this.isSelectedAnimated = false,
@@ -38,6 +68,7 @@ class KeyboardState {
   final bool hasFolderAccess;
   final List<Sticker> stickers;
   final int keyboardHeightDp;
+  final KeyboardFilter selectedFilter;
   final bool isScanning;
   final Sticker? selectedSticker;
   final bool isSelectedAnimated;
@@ -53,6 +84,7 @@ class KeyboardState {
     bool? hasFolderAccess,
     List<Sticker>? stickers,
     int? keyboardHeightDp,
+    KeyboardFilter? selectedFilter,
     bool? isScanning,
     Sticker? selectedSticker,
     bool clearSelectedSticker = false,
@@ -67,6 +99,7 @@ class KeyboardState {
     hasFolderAccess: hasFolderAccess ?? this.hasFolderAccess,
     stickers: stickers ?? this.stickers,
     keyboardHeightDp: keyboardHeightDp ?? this.keyboardHeightDp,
+    selectedFilter: selectedFilter ?? this.selectedFilter,
     isScanning: isScanning ?? this.isScanning,
     selectedSticker: clearSelectedSticker
         ? null
@@ -89,6 +122,7 @@ class KeyboardState {
       other is KeyboardState &&
           other.hasFolderAccess == hasFolderAccess &&
           other.keyboardHeightDp == keyboardHeightDp &&
+          other.selectedFilter == selectedFilter &&
           other.isScanning == isScanning &&
           other.selectedSticker == selectedSticker &&
           other.isSelectedAnimated == isSelectedAnimated &&
@@ -104,6 +138,7 @@ class KeyboardState {
   int get hashCode => Object.hash(
     hasFolderAccess,
     keyboardHeightDp,
+    selectedFilter,
     isScanning,
     selectedSticker,
     isSelectedAnimated,
@@ -140,7 +175,17 @@ class KeyboardNotifier extends _$KeyboardNotifier {
   Future<void> onKeyboardShown({required bool supportsGif}) async {
     await ref.read(prefsRepositoryProvider).reload();
     if (!ref.mounted) return;
-    ref.invalidate(isHapticsEnabledProvider);
+    // Re-query Drift streams on every IME open so likes/packs edited in the
+    // main app engine are reflected immediately.
+    ref
+      ..invalidate(isHapticsEnabledProvider)
+      ..invalidate(likedStickerKeysOrderedProvider)
+      ..invalidate(likedStickerKeysProvider)
+      ..invalidate(recentStickerKeysProvider)
+      ..invalidate(stickerPacksProvider);
+    if (state.selectedFilter case PackFilter(:final packId)) {
+      ref.invalidate(packStickerKeysProvider(packId));
+    }
     state = state.copyWith(
       keyboardHeightDp: ref.read(prefsRepositoryProvider).keyboardHeightDp,
       hostSupportsGif: supportsGif,
@@ -150,6 +195,15 @@ class KeyboardNotifier extends _$KeyboardNotifier {
       lastCommitOutcome: .idle,
     );
     await refresh();
+  }
+
+  void setFilter(KeyboardFilter filter) {
+    if (state.selectedFilter == filter) return;
+    state = state.copyWith(selectedFilter: filter, clearSelectedSticker: true);
+  }
+
+  void toggleLike(String stickerKey) {
+    ref.read(stickerLibraryRepositoryProvider).toggleLike(stickerKey).ignore();
   }
 
   Future<void> refresh() async {
@@ -274,6 +328,10 @@ class KeyboardNotifier extends _$KeyboardNotifier {
 
     switch (result) {
       case Ok():
+        ref
+            .read(stickerLibraryRepositoryProvider)
+            .recordRecent(sticker.displayName)
+            .ignore();
         state = state.copyWith(
           committingMode: .none,
           clearSelectedSticker: true,

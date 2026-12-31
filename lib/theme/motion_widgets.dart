@@ -9,10 +9,12 @@ class PressableScale extends StatefulWidget {
     required this.onTap,
     required this.child,
     super.key,
+    this.onLongPress,
     this.isEnabled = true,
   });
 
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final Widget child;
   final bool isEnabled;
 
@@ -37,6 +39,7 @@ class _PressableScaleState extends State<PressableScale> {
       onTapUp: widget.isEnabled ? (_) => _setPressed(false) : null,
       onTapCancel: widget.isEnabled ? () => _setPressed(false) : null,
       onTap: widget.isEnabled ? widget.onTap : null,
+      onLongPress: widget.isEnabled ? widget.onLongPress : null,
       child: AnimatedScale(
         scale: _isPressed ? 0.96 : 1,
         duration: duration,

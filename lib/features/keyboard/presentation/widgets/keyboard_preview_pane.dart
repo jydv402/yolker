@@ -12,8 +12,10 @@ import 'package:yolker/theme/motion_widgets.dart';
 class KeyboardPreviewPane extends ConsumerStatefulWidget {
   const new({
     required this.sticker,
+    required this.isLiked,
     required this.committingMode,
     required this.canSendAsGif,
+    required this.onToggleLike,
     required this.onCancel,
     required this.onConfirmSend,
     required this.onConfirmSendAsGif,
@@ -21,8 +23,10 @@ class KeyboardPreviewPane extends ConsumerStatefulWidget {
   });
 
   final Sticker sticker;
+  final bool isLiked;
   final CommittingMode committingMode;
   final bool canSendAsGif;
+  final VoidCallback onToggleLike;
   final VoidCallback onCancel;
   final VoidCallback onConfirmSend;
   final VoidCallback onConfirmSendAsGif;
@@ -85,26 +89,61 @@ class _KeyboardPreviewPaneState extends ConsumerState<KeyboardPreviewPane> {
               ),
               child: SizedBox(
                 height: 204,
-                child: RepaintBoundary(
-                  child: Padding(
-                    padding: const .all(12),
-                    child: Center(
-                      child: switch ((_filePath, _hasFailed)) {
-                        (final path?, _) => Image.file(
-                          File(path),
-                          fit: .contain,
-                          gaplessPlayback: true,
-                          errorBuilder: (_, _, _) =>
-                              const Icon(Icons.broken_image_rounded, size: 42),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: Padding(
+                          padding: const .all(12),
+                          child: Center(
+                            child: switch ((_filePath, _hasFailed)) {
+                              (final path?, _) => Image.file(
+                                File(path),
+                                fit: .contain,
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.broken_image_rounded,
+                                  size: 42,
+                                ),
+                              ),
+                              (null, true) => const Icon(
+                                Icons.broken_image_rounded,
+                                size: 42,
+                              ),
+                              (null, false) => const SizedBox.shrink(),
+                            },
+                          ),
                         ),
-                        (null, true) => const Icon(
-                          Icons.broken_image_rounded,
-                          size: 42,
-                        ),
-                        (null, false) => const SizedBox.shrink(),
-                      },
+                      ),
                     ),
-                  ),
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: IconButton.filledTonal(
+                        tooltip: widget.isLiked ? 'Unlike' : 'Like',
+                        style: IconButton.styleFrom(
+                          backgroundColor: widget.isLiked
+                              ? colorScheme.primaryContainer
+                              : colorScheme.surfaceContainerHigh,
+                          foregroundColor: widget.isLiked
+                              ? colorScheme.primary
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        onPressed: isCommitting
+                            ? null
+                            : () {
+                                fireHaptic(ref, haptics.commit);
+                                widget.onToggleLike();
+                              },
+                        icon: Icon(
+                          widget.isLiked
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

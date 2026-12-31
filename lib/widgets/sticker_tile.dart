@@ -16,12 +16,18 @@ class StickerTile extends ConsumerStatefulWidget {
     required this.sticker,
     required this.onTap,
     super.key,
+    this.onLongPress,
+    this.isLiked = false,
+    this.isSelected = false,
     this.cacheWidth = 200,
     this.borderRadius = 12,
   });
 
   final Sticker sticker;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool isLiked;
+  final bool isSelected;
   final int? cacheWidth;
   final double borderRadius;
 
@@ -73,27 +79,81 @@ class _StickerTileState extends ConsumerState<StickerTile> {
         fireHaptic(ref, haptics.select);
         widget.onTap();
       },
+      onLongPress: widget.onLongPress == null
+          ? null
+          : () {
+              fireHaptic(ref, haptics.commit);
+              widget.onLongPress?.call();
+            },
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: colorScheme.surfaceContainer,
           borderRadius: .all(.circular(widget.borderRadius)),
-          border: .all(color: colorScheme.outlineVariant),
-        ),
-        child: Padding(
-          padding: const .all(6),
-          child: Center(
-            child: switch ((_filePath, _hasFailed)) {
-              (final path?, _) => Image.file(
-                File(path),
-                fit: .contain,
-                cacheWidth: widget.cacheWidth,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
-              ),
-              (null, true) => const Icon(Icons.broken_image),
-              (null, false) => const SizedBox.shrink(),
-            },
+          border: .all(
+            color: widget.isSelected
+                ? colorScheme.primary
+                : colorScheme.outlineVariant,
+            width: widget.isSelected ? 2.5 : 1,
           ),
+        ),
+        child: Stack(
+          fit: .expand,
+          children: [
+            Padding(
+              padding: const .all(6),
+              child: Center(
+                child: switch ((_filePath, _hasFailed)) {
+                  (final path?, _) => Image.file(
+                    File(path),
+                    fit: .contain,
+                    cacheWidth: widget.cacheWidth,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
+                  ),
+                  (null, true) => const Icon(Icons.broken_image),
+                  (null, false) => const SizedBox.shrink(),
+                },
+              ),
+            ),
+            if (widget.isSelected)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary,
+                    shape: .circle,
+                  ),
+                  child: Padding(
+                    padding: const .all(3),
+                    child: Icon(
+                      Icons.check_rounded,
+                      size: 14,
+                      color: colorScheme.onPrimary,
+                    ),
+                  ),
+                ),
+              )
+            else if (widget.isLiked)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    color: Color(0x99000000),
+                    shape: .circle,
+                  ),
+                  child: Padding(
+                    padding: const .all(4),
+                    child: Icon(
+                      Icons.favorite_rounded,
+                      size: 13,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

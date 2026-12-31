@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yolker/app_providers.dart';
+import 'package:yolker/core/sticker.dart';
+import 'package:yolker/core/sticker_pack.dart';
 import 'package:yolker/features/keyboard/presentation/keyboard_notifier.dart';
 import 'package:yolker/features/keyboard/presentation/widgets/keyboard_preview_pane.dart';
 import 'package:yolker/theme/haptic_theme.dart';
@@ -65,6 +68,24 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
     }
   }
 
+  List<Sticker> _resolveFilteredStickers({
+    required List<Sticker> allStickers,
+    required KeyboardFilter filter,
+    required List<String> likedOrdered,
+    required List<String> recentOrdered,
+    required List<String> packOrdered,
+  }) {
+    if (filter is AllFilter) return allStickers;
+    final keys = switch (filter) {
+      AllFilter() => const <String>[],
+      FavoritesFilter() => likedOrdered,
+      RecentsFilter() => recentOrdered,
+      PackFilter() => packOrdered,
+    };
+    final byKey = {for (final s in allStickers) s.displayName: s};
+    return [for (final key in keys) ?byKey[key]];
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -91,7 +112,40 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
     final rejectCount = ref.watch(
       keyboardProvider.select((s) => s.rejectCount),
     );
-    final stickers = ref.watch(keyboardProvider.select((s) => s.stickers));
+    final allStickers = ref.watch(keyboardProvider.select((s) => s.stickers));
+    final rawFilter = ref.watch(
+      keyboardProvider.select((s) => s.selectedFilter),
+    );
+    final packs = ref.watch(
+      stickerPacksProvider.select((s) => s.value ?? const <StickerPack>[]),
+    );
+    final likedKeys = ref.watch(
+      likedStickerKeysProvider.select((s) => s.value ?? const <String>{}),
+    );
+    final likedOrdered = ref.watch(
+      likedStickerKeysOrderedProvider.select((s) => s.value ?? const []),
+    );
+    final recentOrdered = ref.watch(
+      recentStickerKeysProvider.select((s) => s.value ?? const []),
+    );
+
+    final activeFilter = switch (rawFilter) {
+      PackFilter(:final packId) when packs.every((p) => p.id != packId) =>
+        const AllFilter(),
+      _ => rawFilter,
+    };
+    final packOrdered = switch (activeFilter) {
+      PackFilter(:final packId) =>
+        ref.watch(packStickerKeysProvider(packId)).value ?? const <String>[],
+      _ => const <String>[],
+    };
+    final visibleStickers = _resolveFilteredStickers(
+      allStickers: allStickers,
+      filter: activeFilter,
+      likedOrdered: likedOrdered,
+      recentOrdered: recentOrdered,
+      packOrdered: packOrdered,
+    );
 
     final showProgress = isScanning && _isResumed;
     final canSendAsGif = isSelectedAnimated && hostSupportsGif;
@@ -110,19 +164,14 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
               toolbarHeight: 46,
               backgroundColor: colorScheme.surfaceContainerLow,
               surfaceTintColor: Colors.transparent,
-              titleSpacing: 12,
-              title: Row(
-                children: [
-                  const Text('Yolker'),
-                  if (_showSuccessFlash) ...[
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.check_circle_rounded,
-                      size: 18,
-                      color: colorScheme.primary,
-                    ),
-                  ],
-                ],
+              titleSpacing: 8,
+              title: _FilterChipStrip(
+                activeFilter: activeFilter,
+                packs: packs,
+                onSelect: (filter) {
+                  fireHaptic(ref, haptics.select);
+                  ref.read(keyboardProvider.notifier).setFilter(filter);
+                },
               ),
               actions: [
                 IconButton(
@@ -136,7 +185,12 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
                               .refresh()
                               .ignore();
                         },
-                  icon: const Icon(Icons.refresh_rounded),
+                  icon: Icon(
+                    _showSuccessFlash
+                        ? Icons.check_circle_rounded
+                        : Icons.refresh_rounded,
+                    color: _showSuccessFlash ? colorScheme.primary : null,
+                  ),
                 ),
                 IconButton(
                   tooltip: 'Open Yolker',
@@ -223,8 +277,12 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
                 child: KeyboardPreviewPane(
                   key: ValueKey('preview_${selected.uri}'),
                   sticker: selected,
+                  isLiked: likedKeys.contains(selected.displayName),
                   committingMode: committingMode,
                   canSendAsGif: canSendAsGif,
+                  onToggleLike: () => ref
+                      .read(keyboardProvider.notifier)
+                      .toggleLike(selected.displayName),
                   onCancel: () =>
                       ref.read(keyboardProvider.notifier).cancelPreview(),
                   onConfirmSend: () => _commitSelected(asGif: false),
@@ -242,13 +300,17 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
                   ),
                 ),
               )
-            else if (stickers.isEmpty)
+            else if (visibleStickers.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
-                  child: Text(
-                    isScanning ? 'Loading stickers…' : 'No stickers found.',
-                  ),
+                  child: Text(switch (activeFilter) {
+                    AllFilter() =>
+                      isScanning ? 'Loading stickers…' : 'No stickers found.',
+                    FavoritesFilter() => 'No liked stickers yet.',
+                    RecentsFilter() => 'No recent stickers yet.',
+                    PackFilter() => 'No stickers in this pack yet.',
+                  }),
                 ),
               )
             else
@@ -260,12 +322,13 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
                     mainAxisSpacing: 6,
                     crossAxisSpacing: 6,
                   ),
-                  itemCount: stickers.length,
+                  itemCount: visibleStickers.length,
                   itemBuilder: (_, index) {
-                    final sticker = stickers[index];
+                    final sticker = visibleStickers[index];
                     return StickerTile(
                       key: ValueKey(sticker.uri),
                       sticker: sticker,
+                      isLiked: likedKeys.contains(sticker.displayName),
                       onTap: () => ref
                           .read(keyboardProvider.notifier)
                           .selectSticker(sticker),
@@ -275,6 +338,60 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _FilterChipStrip extends StatelessWidget {
+  const new({
+    required this.activeFilter,
+    required this.packs,
+    required this.onSelect,
+  });
+
+  final KeyboardFilter activeFilter;
+  final List<StickerPack> packs;
+  final ValueChanged<KeyboardFilter> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(KeyboardFilter, String)>[
+      (const AllFilter(), 'All'),
+      (const FavoritesFilter(), 'Favorites'),
+      (const RecentsFilter(), 'Recents'),
+      for (final pack in packs) (PackFilter(pack.id), pack.name),
+    ];
+
+    return SizedBox(
+      height: 36,
+      child: ListView.separated(
+        scrollDirection: .horizontal,
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, index) {
+          final (filter, label) = items[index];
+          final isSelected = filter == activeFilter;
+          final colorScheme = Theme.of(context).colorScheme;
+          return ChoiceChip(
+            label: Text(label),
+            selected: isSelected,
+            showCheckmark: false,
+            visualDensity: .compact,
+            materialTapTargetSize: .shrinkWrap,
+            padding: const .symmetric(horizontal: 6),
+            shape: const StadiumBorder(),
+            selectedColor: colorScheme.primaryContainer,
+            labelStyle: TextStyle(
+              fontSize: 12,
+              fontWeight: isSelected ? .w600 : .w500,
+              color: isSelected
+                  ? colorScheme.onPrimaryContainer
+                  : colorScheme.onSurfaceVariant,
+            ),
+            onSelected: (_) => onSelect(filter),
+          );
+        },
       ),
     );
   }

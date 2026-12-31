@@ -14,6 +14,8 @@ sealed class AppFailure {
     CommitRejectedFailure() => "Couldn't insert sticker here.",
     FileUnavailableFailure() => 'Sticker file could not be read.',
     PlatformIoFailure(:final detail) => detail ?? 'Unexpected storage error.',
+    DuplicatePackNameFailure() => 'A pack with that name already exists.',
+    StorageFailure(:final detail) => detail ?? 'Could not save sticker data.',
   };
 }
 
@@ -47,4 +49,12 @@ final class FileUnavailableFailure extends AppFailure {
 
 final class PlatformIoFailure extends AppFailure {
   const new([String? detail]) : super('io_error', detail);
+}
+
+final class DuplicatePackNameFailure extends AppFailure {
+  const new([String? detail]) : super('duplicate_pack_name', detail);
+}
+
+final class StorageFailure extends AppFailure {
+  const new([String? detail]) : super('storage_error', detail);
 }

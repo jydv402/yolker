@@ -41,7 +41,7 @@ final class KeyboardNotifierProvider
   }
 }
 
-String _$keyboardNotifierHash() => r'e094019474d7ed80d7924c9b85d2de0c139297a1';
+String _$keyboardNotifierHash() => r'00f99c07e4eb21c7702d57299ee493399acb3d01';
 
 abstract class _$KeyboardNotifier extends $Notifier<KeyboardState> {
   KeyboardState build();

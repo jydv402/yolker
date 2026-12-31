@@ -5,6 +5,8 @@ import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yolker/app_providers.dart';
+import 'package:yolker/data/db/app_database.dart';
+import 'package:yolker/data/db/connection.dart';
 import 'package:yolker/services/native_gateway.dart';
 
 Future<void> bootstrap({
@@ -17,11 +19,13 @@ Future<void> bootstrap({
 
   await LiquidGlassShaders.ensureLoaded();
   final prefs = await SharedPreferences.getInstance();
+  final db = AppDatabase(openAppDatabaseConnection());
   runApp(
     ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         nativeGatewayProvider.overrideWithValue(gateway),
+        appDatabaseProvider.overrideWithValue(db),
       ],
       child: child,
     ),
