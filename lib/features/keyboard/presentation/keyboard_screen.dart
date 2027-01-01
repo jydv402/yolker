@@ -71,19 +71,27 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
   List<Sticker> _resolveFilteredStickers({
     required List<Sticker> allStickers,
     required KeyboardFilter filter,
+    required bool sortOldest,
     required List<String> likedOrdered,
     required List<String> recentOrdered,
     required List<String> packOrdered,
   }) {
-    if (filter is AllFilter) return allStickers;
+    if (filter is NewestFilter || filter is OldestFilter) {
+      return [...allStickers]..sort(
+        (a, b) => filter is OldestFilter
+            ? a.lastModifiedMs.compareTo(b.lastModifiedMs)
+            : b.lastModifiedMs.compareTo(a.lastModifiedMs),
+      );
+    }
     final keys = switch (filter) {
-      AllFilter() => const <String>[],
+      NewestFilter() || OldestFilter() => const <String>[],
       FavoritesFilter() => likedOrdered,
       RecentsFilter() => recentOrdered,
       PackFilter() => packOrdered,
     };
     final byKey = {for (final s in allStickers) s.displayName: s};
-    return [for (final key in keys) ?byKey[key]];
+    final resolved = [for (final key in keys) ?byKey[key]];
+    return sortOldest ? resolved.reversed.toList() : resolved;
   }
 
   @override
@@ -116,6 +124,7 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
     final rawFilter = ref.watch(
       keyboardProvider.select((s) => s.selectedFilter),
     );
+    final sortOldest = ref.watch(keyboardProvider.select((s) => s.sortOldest));
     final packs = ref.watch(
       stickerPacksProvider.select((s) => s.value ?? const <StickerPack>[]),
     );
@@ -131,7 +140,7 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
 
     final activeFilter = switch (rawFilter) {
       PackFilter(:final packId) when packs.every((p) => p.id != packId) =>
-        const AllFilter(),
+        sortOldest ? const OldestFilter() : const NewestFilter(),
       _ => rawFilter,
     };
     final packOrdered = switch (activeFilter) {
@@ -142,6 +151,7 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
     final visibleStickers = _resolveFilteredStickers(
       allStickers: allStickers,
       filter: activeFilter,
+      sortOldest: sortOldest,
       likedOrdered: likedOrdered,
       recentOrdered: recentOrdered,
       packOrdered: packOrdered,
@@ -305,7 +315,7 @@ class _KeyboardScreenState extends ConsumerState<KeyboardScreen> {
                 hasScrollBody: false,
                 child: Center(
                   child: Text(switch (activeFilter) {
-                    AllFilter() =>
+                    NewestFilter() || OldestFilter() =>
                       isScanning ? 'Loading stickers…' : 'No stickers found.',
                     FavoritesFilter() => 'No liked stickers yet.',
                     RecentsFilter() => 'No recent stickers yet.',
@@ -357,7 +367,8 @@ class _FilterChipStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = <(KeyboardFilter, String)>[
-      (const AllFilter(), 'All'),
+      (const NewestFilter(), 'Newest'),
+      (const OldestFilter(), 'Oldest'),
       (const FavoritesFilter(), 'Favorites'),
       (const RecentsFilter(), 'Recents'),
       for (final pack in packs) (PackFilter(pack.id), pack.name),

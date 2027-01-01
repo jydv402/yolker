@@ -15,6 +15,7 @@ class StatusesScreen extends ConsumerStatefulWidget {
 
 class _StatusesScreenState extends ConsumerState<StatusesScreen> {
   int _selectedTab = 0;
+  bool _sortOldest = false;
 
   @override
   Widget build(BuildContext context) {
@@ -22,22 +23,32 @@ class _StatusesScreenState extends ConsumerState<StatusesScreen> {
     final all = asyncState.value?.items ?? const <MediaFile>[];
     final photosCount = all.where((m) => m.kind == .image).length;
     final videosCount = all.where((m) => m.kind == .video).length;
-    final visible = switch (_selectedTab) {
-      1 => all.where((m) => m.kind == .image).toList(),
-      2 => all.where((m) => m.kind == .video).toList(),
-      _ => all,
-    };
+    final visible =
+        switch (_selectedTab) {
+          2 => all.where((m) => m.kind == .image).toList(),
+          3 => all.where((m) => m.kind == .video).toList(),
+          _ => [...all],
+        }..sort(
+          (a, b) => _sortOldest
+              ? a.lastModifiedMs.compareTo(b.lastModifiedMs)
+              : b.lastModifiedMs.compareTo(a.lastModifiedMs),
+        );
 
     final topInset = FloatingCategoryShell.topInsetOf(context);
 
     return FloatingCategoryShell(
       tabs: [
-        CategoryTab(label: 'All', count: all.length),
+        CategoryTab(label: 'Newest', count: all.length),
+        CategoryTab(label: 'Oldest', count: all.length),
         CategoryTab(label: 'Photos', count: photosCount),
         CategoryTab(label: 'Videos', count: videosCount),
       ],
       selectedIndex: _selectedTab,
-      onSelect: (index) => setState(() => _selectedTab = index),
+      onSelect: (index) => setState(() {
+        _selectedTab = index;
+        if (index == 0) _sortOldest = false;
+        if (index == 1) _sortOldest = true;
+      }),
       child: switch (asyncState) {
         AsyncLoading() => const Center(child: CircularProgressIndicator()),
         AsyncError(:final error) => Center(

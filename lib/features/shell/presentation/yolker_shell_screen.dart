@@ -10,6 +10,7 @@ import 'package:yolker/features/video_notes/presentation/video_notes_screen.dart
 import 'package:yolker/features/voice_notes/presentation/voice_notes_screen.dart';
 import 'package:yolker/theme/haptic_theme.dart';
 import 'package:yolker/theme/motion_tokens.dart';
+import 'package:yolker/theme/update_checker_theme.dart';
 import 'package:yolker/widgets/yolker_floating_nav_bar.dart';
 
 class YolkerShellScreen extends ConsumerStatefulWidget {
@@ -27,6 +28,10 @@ class _YolkerShellScreenState extends ConsumerState<YolkerShellScreen> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _syncCrossEngineData);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      checkForYolkerUpdates(context, ref, showIfUpToDate: false).ignore();
+    });
   }
 
   @override

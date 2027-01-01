@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:yolker/app_providers.dart';
+import 'package:yolker/core/date_grouping.dart';
 import 'package:yolker/core/media_file.dart';
 import 'package:yolker/core/result.dart';
 
@@ -11,13 +12,13 @@ class MediaFolderState {
   const new({
     required this.hasFolderAccess,
     required this.items,
-    required this.weekGroups,
+    required this.monthGroups,
     this.errorMessage,
   });
 
   final bool hasFolderAccess;
   final List<MediaFile> items;
-  final List<(String, int)> weekGroups;
+  final List<(int, String, int)> monthGroups;
   final String? errorMessage;
 
   @override
@@ -46,7 +47,7 @@ class MediaNotifier extends _$MediaNotifier {
       return const MediaFolderState(
         hasFolderAccess: false,
         items: [],
-        weekGroups: [],
+        monthGroups: [],
       );
     }
     final access = await gateway.hasFolderAccess(treeUri);
@@ -58,7 +59,7 @@ class MediaNotifier extends _$MediaNotifier {
       return const MediaFolderState(
         hasFolderAccess: false,
         items: [],
-        weekGroups: [],
+        monthGroups: [],
       );
     }
     final result = await gateway.listMedia(treeUri, folder);
@@ -66,12 +67,12 @@ class MediaNotifier extends _$MediaNotifier {
       Ok(:final value) => MediaFolderState(
         hasFolderAccess: true,
         items: value,
-        weekGroups: _deriveWeeks(value),
+        monthGroups: deriveMonthGroups(value),
       ),
       Err(:final failure) => MediaFolderState(
         hasFolderAccess: true,
         items: const [],
-        weekGroups: const [],
+        monthGroups: const [],
         errorMessage: failure.userMessage,
       ),
     };
@@ -82,16 +83,5 @@ class MediaNotifier extends _$MediaNotifier {
     final next = await _load(folder);
     if (!ref.mounted) return;
     state = AsyncData(next);
-  }
-
-  static List<(String, int)> _deriveWeeks(List<MediaFile> items) {
-    final counts = <String, int>{};
-    for (final item in items) {
-      if (item.groupLabel.isEmpty) continue;
-      counts[item.groupLabel] = (counts[item.groupLabel] ?? 0) + 1;
-    }
-    final sorted = counts.entries.toList()
-      ..sort((a, b) => b.key.compareTo(a.key));
-    return [for (final e in sorted) (e.key, e.value)];
   }
 }

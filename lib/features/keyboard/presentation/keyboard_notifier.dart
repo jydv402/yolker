@@ -19,7 +19,11 @@ sealed class KeyboardFilter {
   const new();
 }
 
-final class AllFilter extends KeyboardFilter {
+final class NewestFilter extends KeyboardFilter {
+  const new();
+}
+
+final class OldestFilter extends KeyboardFilter {
   const new();
 }
 
@@ -54,7 +58,8 @@ class KeyboardState {
     required this.hasFolderAccess,
     required this.stickers,
     required this.keyboardHeightDp,
-    this.selectedFilter = const AllFilter(),
+    this.selectedFilter = const NewestFilter(),
+    this.sortOldest = false,
     this.isScanning = false,
     this.selectedSticker,
     this.isSelectedAnimated = false,
@@ -69,6 +74,7 @@ class KeyboardState {
   final List<Sticker> stickers;
   final int keyboardHeightDp;
   final KeyboardFilter selectedFilter;
+  final bool sortOldest;
   final bool isScanning;
   final Sticker? selectedSticker;
   final bool isSelectedAnimated;
@@ -85,6 +91,7 @@ class KeyboardState {
     List<Sticker>? stickers,
     int? keyboardHeightDp,
     KeyboardFilter? selectedFilter,
+    bool? sortOldest,
     bool? isScanning,
     Sticker? selectedSticker,
     bool clearSelectedSticker = false,
@@ -100,6 +107,7 @@ class KeyboardState {
     stickers: stickers ?? this.stickers,
     keyboardHeightDp: keyboardHeightDp ?? this.keyboardHeightDp,
     selectedFilter: selectedFilter ?? this.selectedFilter,
+    sortOldest: sortOldest ?? this.sortOldest,
     isScanning: isScanning ?? this.isScanning,
     selectedSticker: clearSelectedSticker
         ? null
@@ -123,6 +131,7 @@ class KeyboardState {
           other.hasFolderAccess == hasFolderAccess &&
           other.keyboardHeightDp == keyboardHeightDp &&
           other.selectedFilter == selectedFilter &&
+          other.sortOldest == sortOldest &&
           other.isScanning == isScanning &&
           other.selectedSticker == selectedSticker &&
           other.isSelectedAnimated == isSelectedAnimated &&
@@ -139,6 +148,7 @@ class KeyboardState {
     hasFolderAccess,
     keyboardHeightDp,
     selectedFilter,
+    sortOldest,
     isScanning,
     selectedSticker,
     isSelectedAnimated,
@@ -199,7 +209,16 @@ class KeyboardNotifier extends _$KeyboardNotifier {
 
   void setFilter(KeyboardFilter filter) {
     if (state.selectedFilter == filter) return;
-    state = state.copyWith(selectedFilter: filter, clearSelectedSticker: true);
+    final nextSortOldest = switch (filter) {
+      NewestFilter() => false,
+      OldestFilter() => true,
+      _ => state.sortOldest,
+    };
+    state = state.copyWith(
+      selectedFilter: filter,
+      sortOldest: nextSortOldest,
+      clearSelectedSticker: true,
+    );
   }
 
   void toggleLike(String stickerKey) {

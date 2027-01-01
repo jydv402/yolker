@@ -21,6 +21,7 @@ class PacksScreen extends ConsumerStatefulWidget {
 
 class _PacksScreenState extends ConsumerState<PacksScreen> {
   int _selectedTab = 0;
+  bool _sortOldest = false;
 
   Future<void> _createPack() async {
     final repo = ref.read(stickerLibraryRepositoryProvider);
@@ -101,8 +102,14 @@ class _PacksScreenState extends ConsumerState<PacksScreen> {
       ),
     ];
 
+    final sortedCustomPacks = [...customPacks]
+      ..sort(
+        (a, b) => _sortOldest
+            ? a.updatedAtUtcMs.compareTo(b.updatedAtUtcMs)
+            : b.updatedAtUtcMs.compareTo(a.updatedAtUtcMs),
+      );
     final customCards = [
-      for (final pack in customPacks)
+      for (final pack in sortedCustomPacks)
         _PackCardData(
           title: pack.name,
           count: pack.stickerCount,
@@ -118,20 +125,23 @@ class _PacksScreenState extends ConsumerState<PacksScreen> {
         ),
     ];
 
-    final cards = _selectedTab == 1
+    final allCount = systemCards.length + customCards.length;
+    final cards = _selectedTab == 2
         ? customCards
         : [...systemCards, ...customCards];
 
     return FloatingCategoryShell(
       tabs: [
-        CategoryTab(
-          label: 'All',
-          count: systemCards.length + customCards.length,
-        ),
+        CategoryTab(label: 'Newest', count: allCount),
+        CategoryTab(label: 'Oldest', count: allCount),
         CategoryTab(label: 'Custom', count: customCards.length),
       ],
       selectedIndex: _selectedTab,
-      onSelect: (index) => setState(() => _selectedTab = index),
+      onSelect: (index) => setState(() {
+        _selectedTab = index;
+        if (index == 0) _sortOldest = false;
+        if (index == 1) _sortOldest = true;
+      }),
       child: GridView.builder(
         padding: .fromLTRB(
           16,

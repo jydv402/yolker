@@ -6,6 +6,7 @@ import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yolker/core/date_grouping.dart';
 import 'package:yolker/core/media_file.dart';
 import 'package:yolker/core/result.dart';
 import 'package:yolker/features/media/presentation/media_notifier.dart';
@@ -29,6 +30,7 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
   final Set<String> _requestedDurationUris = {};
 
   int _selectedTab = 0;
+  bool _sortOldest = false;
   String? _activeUri;
   bool _isPlaying = false;
   Duration _position = .zero;
@@ -141,27 +143,53 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
     final asyncState = ref.watch(mediaProvider(.voiceNotes));
     final durationsByUri = ref.watch(voiceNoteDurationsProvider);
     final all = asyncState.value?.items ?? const <MediaFile>[];
-    final weeks = asyncState.value?.weekGroups ?? const <(String, int)>[];
+    final months =
+        asyncState.value?.monthGroups ?? const <(int, String, int)>[];
 
     final tabs = [
-      CategoryTab(label: 'All', count: all.length),
-      for (final (label, count) in weeks)
+      CategoryTab(label: 'Newest', count: all.length),
+      CategoryTab(label: 'Oldest', count: all.length),
+      for (final (_, label, count) in months)
         CategoryTab(label: label, count: count),
     ];
     final clampedTab = _selectedTab < tabs.length ? _selectedTab : 0;
-    final visible = clampedTab == 0
-        ? all
-        : all.where((m) => m.groupLabel == tabs[clampedTab].label).toList();
+    final visible =
+        (clampedTab < 2
+              ? [...all]
+              : all
+                    .where(
+                      (m) =>
+                          monthKeyFromMs(m.lastModifiedMs) ==
+                          months[clampedTab - 2].$1,
+                    )
+                    .toList())
+          ..sort(
+            (a, b) => _sortOldest
+                ? a.lastModifiedMs.compareTo(b.lastModifiedMs)
+                : b.lastModifiedMs.compareTo(a.lastModifiedMs),
+          );
+    final rows = <Object>[
+      for (final (label, items) in groupMediaByDay(visible)) ...[
+        label,
+        ...items,
+      ],
+    ];
 
     final topInset = FloatingCategoryShell.topInsetOf(context);
 
     return FloatingCategoryShell(
       tabs: tabs,
       selectedIndex: clampedTab,
-      onSelect: (index) => setState(() => _selectedTab = index),
+      onSelect: (index) => setState(() {
+        _selectedTab = index;
+        if (index == 0) _sortOldest = false;
+        if (index == 1) _sortOldest = true;
+      }),
       child: switch (asyncState) {
         AsyncLoading() => const Center(child: CircularProgressIndicator()),
         AsyncError(:final error) => Center(
@@ -183,28 +211,48 @@ class _VoiceNotesScreenState extends ConsumerState<VoiceNotesScreen> {
           edgeOffset: topInset,
           onRefresh: () =>
               ref.read(mediaProvider(.voiceNotes).notifier).refresh(),
-          child: ListView.separated(
+          child: ListView.builder(
             padding: EdgeInsetsDirectional.fromSTEB(16, topInset, 16, 108),
-            itemCount: visible.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemCount: rows.length,
             itemBuilder: (_, index) {
-              final item = visible[index];
+              final row = rows[index];
+              if (row is String) {
+                return Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    4,
+                    index == 0 ? 4 : 14,
+                    4,
+                    8,
+                  ),
+                  child: Text(
+                    row,
+                    style: textTheme.labelLarge?.copyWith(
+                      fontWeight: .w600,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                );
+              }
+              final item = row as MediaFile;
               final isCurrent = _activeUri == item.uri;
               final totalDuration = isCurrent && _duration > .zero
                   ? _duration
                   : durationsByUri[item.uri];
 
-              return _VoiceNoteCard(
-                key: ValueKey(item.uri),
-                item: item,
-                isCurrent: isCurrent,
-                isPlaying: isCurrent && _isPlaying,
-                position: isCurrent ? _position : .zero,
-                playerDuration: isCurrent ? _duration : .zero,
-                totalDuration: totalDuration,
-                onRequestDuration: () => _requestDuration(item),
-                onTogglePlay: () => _togglePlay(item).ignore(),
-                onSeek: (duration) => _player.seek(duration).ignore(),
+              return Padding(
+                padding: const .only(bottom: 10),
+                child: _VoiceNoteCard(
+                  key: ValueKey(item.uri),
+                  item: item,
+                  isCurrent: isCurrent,
+                  isPlaying: isCurrent && _isPlaying,
+                  position: isCurrent ? _position : .zero,
+                  playerDuration: isCurrent ? _duration : .zero,
+                  totalDuration: totalDuration,
+                  onRequestDuration: () => _requestDuration(item),
+                  onTogglePlay: () => _togglePlay(item).ignore(),
+                  onSeek: (duration) => _player.seek(duration).ignore(),
+                ),
               );
             },
           ),
@@ -259,9 +307,7 @@ class _VoiceNoteCardState extends State<_VoiceNoteCard> {
 
   static String _buildSubtitle(MediaFile item) {
     final kb = (item.sizeBytes / 1024).toStringAsFixed(1);
-    return item.groupLabel.isNotEmpty
-        ? '$kb KB • ${item.groupLabel}'
-        : '$kb KB';
+    return '$kb KB • ${formatDayHeader(item.lastModifiedMs)}';
   }
 
   static String _formatDuration(Duration d) {

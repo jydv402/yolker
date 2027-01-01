@@ -19,6 +19,19 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// shortcut: update_checker_bottom_sheet 0.0.7 hardcodes compileSdk 34 while its
+// transitive deps (:ota_update, :package_info_plus) require >= 36.
+// Remove once update_checker_bottom_sheet bumps compileSdk.
+subprojects {
+    if (name == "update_checker_bottom_sheet") {
+        afterEvaluate {
+            extensions.configure<com.android.build.gradle.LibraryExtension> {
+                compileSdk = 37
+            }
+        }
+    }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }

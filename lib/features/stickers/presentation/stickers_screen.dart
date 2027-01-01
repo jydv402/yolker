@@ -19,6 +19,7 @@ class StickersScreen extends ConsumerStatefulWidget {
 
 class _StickersScreenState extends ConsumerState<StickersScreen> {
   int _selectedTab = 0;
+  bool _sortOldest = false;
   Set<String> _selectedKeys = const {};
 
   bool get _isSelecting => _selectedKeys.isNotEmpty;
@@ -92,7 +93,12 @@ class _StickersScreenState extends ConsumerState<StickersScreen> {
       for (final sticker in allStickers)
         if (likedKeys.contains(sticker.displayName)) sticker,
     ];
-    final visibleStickers = _selectedTab == 1 ? likedStickers : allStickers;
+    final visibleStickers =
+        [...(_selectedTab == 2 ? likedStickers : allStickers)]..sort(
+          (a, b) => _sortOldest
+              ? a.lastModifiedMs.compareTo(b.lastModifiedMs)
+              : b.lastModifiedMs.compareTo(a.lastModifiedMs),
+        );
     final errorMessage = asyncState.value?.errorMessage;
     final rejectCount = asyncState.value?.rejectCount ?? 0;
     final allSelectedLiked =
@@ -108,12 +114,15 @@ class _StickersScreenState extends ConsumerState<StickersScreen> {
         children: [
           FloatingCategoryShell(
             tabs: [
-              CategoryTab(label: 'All', count: allStickers.length),
+              CategoryTab(label: 'Newest', count: allStickers.length),
+              CategoryTab(label: 'Oldest', count: allStickers.length),
               CategoryTab(label: 'Liked', count: likedStickers.length),
             ],
             selectedIndex: _selectedTab,
             onSelect: (index) => setState(() {
               _selectedTab = index;
+              if (index == 0) _sortOldest = false;
+              if (index == 1) _sortOldest = true;
               _selectedKeys = const {};
             }),
             child: switch (asyncState) {
@@ -155,7 +164,7 @@ class _StickersScreenState extends ConsumerState<StickersScreen> {
               ),
               AsyncData() when visibleStickers.isEmpty => Center(
                 child: Text(
-                  _selectedTab == 1
+                  _selectedTab == 2
                       ? 'No liked stickers yet.'
                       : 'No .webp stickers found.',
                 ),

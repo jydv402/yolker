@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
+import 'package:yolker/core/date_grouping.dart';
 import 'package:yolker/core/media_file.dart';
 import 'package:yolker/core/result.dart';
 import 'package:yolker/services/media_caches.dart';
@@ -201,9 +202,7 @@ class _MediaViewerSheetState extends ConsumerState<MediaViewerSheet> {
 
   static String _buildSubtitle(MediaFile item) {
     final kb = (item.sizeBytes / 1024).toStringAsFixed(1);
-    return item.groupLabel.isNotEmpty
-        ? '$kb KB • ${item.groupLabel}'
-        : '$kb KB';
+    return '$kb KB • ${formatDayHeader(item.lastModifiedMs)}';
   }
 
   static String _formatDuration(Duration d) {
