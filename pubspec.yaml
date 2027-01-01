@@ -1,0 +1,43 @@
+name: yolker
+description: "Offline-first Android companion for browsing, organizing, playing, and sending WhatsApp stickers and media."
+publish_to: "none"
+version: 0.1.0+4
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  android_intent_plus: ^6.1.0
+  audio_metadata_reader: ^1.8.1
+  drift: ^2.36.0
+  fc_native_video_thumbnail: ^4.0.0
+  ffi: ^2.2.0
+  flutter:
+    sdk: flutter
+  flutter_cache_manager: ^3.6.0
+  flutter_riverpod: ^3.5.0
+  just_audio: ^0.10.6
+  liquid_glass_easy: ^5.2.0
+  material_ui: ^1.1.0
+  meta: ^1.19.0
+  path: ^1.9.1
+  path_provider: ^2.1.7
+  pool: ^1.5.3
+  riverpod_annotation: ^4.0.8
+  saf_stream: ^4.1.0
+  saf_util: ^3.3.0
+  shared_preferences: ^2.5.6
+  sqlite3_flutter_libs: ^0.6.0+eol
+  update_checker_bottom_sheet: 0.1.0
+  video_player: ^2.14.1
+
+dev_dependencies:
+  build_runner: ^2.17.2
+  drift_dev: ^2.36.0
+  flutter_test:
+    sdk: flutter
+  riverpod_generator: ^4.0.10
+  very_good_analysis: ^11.1.0
+
+flutter:
+  uses-material-design: true

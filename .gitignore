@@ -1,21 +1,47 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IDE
 .vscode/
+.idea/
+*.iml
+*.ipr
+*.iws
 
-# Gradle & build outputs
+# Flutter / Dart / Pub
+**/doc/api/
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+.widget_preview/
+app.*.symbols
+app.*.map.json
+
+# Android / Gradle / Signing secrets
 .gradle/
-build/
-app/build/
 .kotlin/
-
-# Local environment & signing secrets
+/android/app/debug
+/android/app/profile
+/android/app/release
 local.properties
 keystore.properties
 *.jks
 *.keystore
-
-# IDE files
-.idea/
-*.iml
 captures/
 
-# Docs
+# Local docs
 docs/

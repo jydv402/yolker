@@ -1,0 +1,11 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        generate_for:
+          - lib/data/db/**
+          - lib/data/daos/**
+      riverpod_generator:
+        generate_for:
+          - lib/app_providers.dart
+          - lib/features/**/presentation/**_notifier.dart
