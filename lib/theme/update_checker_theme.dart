@@ -6,7 +6,7 @@ import 'package:yolker/app_providers.dart';
 import 'package:yolker/theme/motion_tokens.dart';
 
 /// GitHub repository used by `update_checker_bottom_sheet` for release checks.
-const String yolkerGithubRepo = 'jydv402/memno';
+const String yolkerGithubRepo = 'jydv402/yolker';
 
 /// Builds a sectioned [UpdateCheckerThemeData] matching Yolker's active dark or
 /// light theme and `_BigSettingsCard` styling.

@@ -1,7 +1,7 @@
 name: yolker
-description: "A new Flutter project."
+description: "Offline-first Android companion for browsing, organizing, playing, and sending WhatsApp stickers and media."
 publish_to: "none"
-version: 0.1.0+1
+version: 0.1.0+4
 
 environment:
   sdk: ^3.14.2
